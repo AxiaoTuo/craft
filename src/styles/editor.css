@@ -1,0 +1,488 @@
+/* ============================================================================
+   XT Craft · Phase 2 TipTap Block Editor Typography & Decoration System
+   Aligned with Craft 3.7.1 Reading Rhythm, Focus Stripes & Lowlight Tokens
+   ============================================================================ */
+
+/* Global grabbing cursor during active pointer-captured block reorder */
+html.craft-is-dragging-block,
+html.craft-is-dragging-block * {
+  cursor: grabbing !important;
+}
+
+.craft-drag-handle-btn {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.craft-drag-handle-btn:focus-visible,
+.craft-bubble-btn:focus-visible {
+  outline: 2px solid var(--craft-accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* Main ProseMirror Document Surface */
+.craft-prosemirror {
+  outline: none;
+  min-height: 360px;
+  font-size: 15.5px;
+  line-height: 1.72;
+  letter-spacing: -0.006em;
+  word-break: break-word;
+}
+
+.craft-prosemirror:focus,
+.craft-prosemirror:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Native macOS Craft Text Selection Tint */
+.craft-prosemirror ::selection {
+  background: rgba(0, 135, 255, 0.2);
+}
+
+.dark .craft-prosemirror ::selection {
+  background: rgba(46, 200, 255, 0.26);
+}
+
+/* Dragged source block subtle lift */
+.craft-prosemirror [data-craft-dragging="true"] {
+  opacity: 0.48;
+  background-color: var(--craft-accent-soft);
+  border-radius: 10px;
+}
+
+/* ============================================================================
+   Paragraphs & Headings Rhythm
+   ============================================================================ */
+
+.craft-prosemirror > p {
+  position: relative;
+  margin: 0.38em 0;
+  padding: 3px 4px;
+  border-radius: 9px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.craft-prosemirror > h1,
+.craft-prosemirror p[data-craft-hierarchy="title"] {
+  position: relative;
+  margin: 1.15em 0 0.36em;
+  padding: 4px 4px;
+  border-radius: 10px;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.022em;
+}
+
+.craft-prosemirror > h1:first-child {
+  margin-top: 0.15em;
+}
+
+.craft-prosemirror > h2,
+.craft-prosemirror p[data-craft-hierarchy="subtitle"] {
+  position: relative;
+  margin: 0.98em 0 0.32em;
+  padding: 3.5px 4px;
+  border-radius: 9px;
+  font-size: 20.5px;
+  font-weight: 650;
+  line-height: 1.28;
+  letter-spacing: -0.016em;
+}
+
+.craft-prosemirror > h3,
+.craft-prosemirror p[data-craft-hierarchy="heading"] {
+  position: relative;
+  margin: 0.82em 0 0.26em;
+  padding: 3px 4px;
+  border-radius: 8px;
+  font-size: 17.5px;
+  font-weight: 620;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.craft-prosemirror p[data-craft-hierarchy="strong"] {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.56;
+}
+
+.craft-prosemirror p[data-craft-hierarchy="caption"] {
+  font-size: 13.5px;
+  line-height: 1.55;
+  opacity: 0.72;
+}
+
+/* ============================================================================
+   Empty Node Placeholders (Focused Block Only, Craft Minimalist Style)
+   ============================================================================ */
+
+.craft-prosemirror p.is-empty:focus-within::before,
+.craft-prosemirror > p.is-editor-empty:first-child::before,
+.craft-prosemirror h1.is-empty::before,
+.craft-prosemirror h2.is-empty::before,
+.craft-prosemirror h3.is-empty::before,
+.craft-prosemirror .craft-callout-block.is-empty .craft-selectable::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--text-muted);
+  opacity: 0.65;
+  pointer-events: none;
+  font-weight: 400;
+}
+
+/* ============================================================================
+   Lists: BulletList, OrderedList & TaskList
+   ============================================================================ */
+
+.craft-prosemirror ul.craft-bullet-list {
+  list-style-type: disc;
+  margin: 0.42em 0;
+  padding-left: 1.55rem;
+}
+
+.craft-prosemirror ol.craft-ordered-list {
+  list-style-type: decimal;
+  margin: 0.42em 0;
+  padding-left: 1.55rem;
+}
+
+.craft-prosemirror ul.craft-bullet-list li,
+.craft-prosemirror ol.craft-ordered-list li {
+  position: relative;
+  margin: 0.2em 0;
+  padding-left: 0.2rem;
+}
+
+.craft-prosemirror ul.craft-bullet-list li::marker,
+.craft-prosemirror ol.craft-ordered-list li::marker {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.craft-prosemirror ul.craft-bullet-list li > p,
+.craft-prosemirror ol.craft-ordered-list li > p {
+  margin: 0.12em 0;
+}
+
+.craft-prosemirror ul.craft-task-list {
+  list-style: none;
+  margin: 0.42em 0;
+  padding-left: 0;
+}
+
+.craft-prosemirror ul.craft-task-list > li {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.craft-prosemirror .craft-task-content > p {
+  margin: 0;
+  line-height: 1.64;
+}
+
+/* ============================================================================
+   Blockquote & Horizontal Divider
+   ============================================================================ */
+
+.craft-prosemirror blockquote.craft-blockquote {
+  position: relative;
+  margin: 0.72em 0;
+  padding: 6px 12px 6px 16px;
+  border-left: 3px solid var(--craft-accent);
+  border-radius: 2px 9px 9px 2px;
+  background: rgba(0, 0, 0, 0.018);
+  color: inherit;
+}
+
+.dark .craft-prosemirror blockquote.craft-blockquote {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.craft-prosemirror blockquote.craft-blockquote > p {
+  margin: 0.15em 0;
+}
+
+.craft-prosemirror hr.craft-divider {
+  border: none;
+  border-top: 1px solid var(--border-strong);
+  margin: 1.45em 0;
+  cursor: pointer;
+}
+
+.craft-prosemirror hr.craft-divider.ProseMirror-selectednode {
+  border-top-color: var(--craft-accent);
+  box-shadow: 0 0 0 2px var(--craft-accent-soft);
+}
+
+/* ============================================================================
+   Inline Marks: Code, Highlight, Links
+   ============================================================================ */
+
+.craft-prosemirror :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.14em 0.42em;
+  border-radius: 5.5px;
+  background: rgba(0, 0, 0, 0.055);
+  border: 1px solid rgba(0, 0, 0, 0.05);
+  color: #c93b6b;
+}
+
+.dark .craft-prosemirror :not(pre) > code {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #ff7ab2;
+}
+
+.craft-prosemirror mark {
+  border-radius: 4px;
+  padding: 0.06em 0.2em;
+  color: inherit;
+}
+
+.craft-prosemirror a.craft-inline-link {
+  color: var(--craft-accent);
+  text-decoration: underline;
+  text-decoration-color: var(--craft-accent-border);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s ease;
+  cursor: pointer;
+}
+
+.craft-prosemirror a.craft-inline-link:hover {
+  text-decoration-color: var(--craft-accent);
+}
+
+/* ============================================================================
+   Craft Signature Block Decorations (Focus Stripe & Block Card) + Semantic Colors
+   ============================================================================ */
+
+.craft-prosemirror > [data-craft-decoration],
+.craft-prosemirror li[data-craft-decoration] {
+  --block-stripe: rgba(128, 128, 136, 0.5);
+  --block-bg: rgba(0, 0, 0, 0.035);
+}
+
+.dark .craft-prosemirror > [data-craft-decoration],
+.dark .craft-prosemirror li[data-craft-decoration] {
+  --block-bg: rgba(255, 255, 255, 0.055);
+}
+
+/* Semantic Color Tokens (Light) */
+.craft-prosemirror [data-craft-color="gray"] {
+  --block-stripe: #64748b;
+  --block-bg: rgba(100, 116, 139, 0.09);
+  color: #475569;
+}
+.craft-prosemirror [data-craft-color="blue"] {
+  --block-stripe: #0087ff;
+  --block-bg: rgba(0, 135, 255, 0.085);
+  color: #0062bd;
+}
+.craft-prosemirror [data-craft-color="emerald"] {
+  --block-stripe: #10b981;
+  --block-bg: rgba(16, 185, 129, 0.09);
+  color: #047857;
+}
+.craft-prosemirror [data-craft-color="amber"] {
+  --block-stripe: #f59e0b;
+  --block-bg: rgba(245, 158, 11, 0.1);
+  color: #b45309;
+}
+.craft-prosemirror [data-craft-color="rose"] {
+  --block-stripe: #f43f5e;
+  --block-bg: rgba(244, 63, 94, 0.085);
+  color: #be123c;
+}
+.craft-prosemirror [data-craft-color="violet"] {
+  --block-stripe: #8b5cf6;
+  --block-bg: rgba(139, 92, 246, 0.09);
+  color: #6d28d9;
+}
+
+/* Semantic Color Tokens (Dark) */
+.dark .craft-prosemirror [data-craft-color="gray"] {
+  --block-bg: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+.dark .craft-prosemirror [data-craft-color="blue"] {
+  --block-bg: rgba(46, 200, 255, 0.12);
+  color: #66c2ff;
+}
+.dark .craft-prosemirror [data-craft-color="emerald"] {
+  --block-bg: rgba(52, 211, 153, 0.12);
+  color: #6ee7b7;
+}
+.dark .craft-prosemirror [data-craft-color="amber"] {
+  --block-bg: rgba(251, 191, 36, 0.12);
+  color: #fcd34d;
+}
+.dark .craft-prosemirror [data-craft-color="rose"] {
+  --block-bg: rgba(251, 113, 133, 0.12);
+  color: #fda4af;
+}
+.dark .craft-prosemirror [data-craft-color="violet"] {
+  --block-bg: rgba(167, 139, 250, 0.13);
+  color: #c4b5fd;
+}
+
+/* Focus Vertical Bar on Top-Level Paragraphs / Headings / Lists */
+.craft-prosemirror > p[data-craft-decoration="focus"],
+.craft-prosemirror > h1[data-craft-decoration="focus"],
+.craft-prosemirror > h2[data-craft-decoration="focus"],
+.craft-prosemirror > h3[data-craft-decoration="focus"] {
+  padding-left: 14px;
+}
+
+.craft-prosemirror > p[data-craft-decoration="focus"]::after,
+.craft-prosemirror > h1[data-craft-decoration="focus"]::after,
+.craft-prosemirror > h2[data-craft-decoration="focus"]::after,
+.craft-prosemirror > h3[data-craft-decoration="focus"]::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 9999px;
+  background-color: var(--block-stripe);
+}
+
+.craft-prosemirror > blockquote[data-craft-color] {
+  border-left-color: var(--block-stripe);
+}
+
+/* Block Card Tinted Surface on Top-Level Paragraphs / Headings / Quotes */
+.craft-prosemirror > p[data-craft-decoration="block"],
+.craft-prosemirror > h1[data-craft-decoration="block"],
+.craft-prosemirror > h2[data-craft-decoration="block"],
+.craft-prosemirror > h3[data-craft-decoration="block"],
+.craft-prosemirror > blockquote[data-craft-decoration="block"] {
+  background-color: var(--block-bg);
+  padding: 10px 14px;
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+  border-radius: 11px;
+}
+
+/* ============================================================================
+   Lowlight / Highlight.js Syntax Highlighting Palette (Light & Dark Craft)
+   ============================================================================ */
+
+.craft-code-block pre code {
+  background: transparent;
+  padding: 0;
+  border: none;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.craft-code-block .hljs-comment,
+.craft-code-block .hljs-quote {
+  color: #8b949e;
+  font-style: italic;
+}
+
+.craft-code-block .hljs-keyword,
+.craft-code-block .hljs-selector-tag,
+.craft-code-block .hljs-literal,
+.craft-code-block .hljs-type {
+  color: #cf222e;
+}
+
+.craft-code-block .hljs-string,
+.craft-code-block .hljs-doctag,
+.craft-code-block .hljs-regexp {
+  color: #0a3069;
+}
+
+.craft-code-block .hljs-title,
+.craft-code-block .hljs-section,
+.craft-code-block .hljs-title.function_ {
+  color: #8250df;
+}
+
+.craft-code-block .hljs-number,
+.craft-code-block .hljs-attr,
+.craft-code-block .hljs-variable,
+.craft-code-block .hljs-template-variable,
+.craft-code-block .hljs-built_in {
+  color: #0550ae;
+}
+
+.craft-code-block .hljs-symbol,
+.craft-code-block .hljs-bullet,
+.craft-code-block .hljs-meta {
+  color: #953800;
+}
+
+.dark .craft-code-block .hljs-comment,
+.dark .craft-code-block .hljs-quote {
+  color: #7d8590;
+}
+
+.dark .craft-code-block .hljs-keyword,
+.dark .craft-code-block .hljs-selector-tag,
+.dark .craft-code-block .hljs-literal,
+.dark .craft-code-block .hljs-type {
+  color: #ff7b72;
+}
+
+.dark .craft-code-block .hljs-string,
+.dark .craft-code-block .hljs-doctag,
+.dark .craft-code-block .hljs-regexp {
+  color: #a5d6ff;
+}
+
+.dark .craft-code-block .hljs-title,
+.dark .craft-code-block .hljs-section,
+.dark .craft-code-block .hljs-title.function_ {
+  color: #d2a8ff;
+}
+
+.dark .craft-code-block .hljs-number,
+.dark .craft-code-block .hljs-attr,
+.dark .craft-code-block .hljs-variable,
+.dark .craft-code-block .hljs-template-variable,
+.dark .craft-code-block .hljs-built_in {
+  color: #79c0ff;
+}
+
+.dark .craft-code-block .hljs-symbol,
+.dark .craft-code-block .hljs-bullet,
+.dark .craft-code-block .hljs-meta {
+  color: #ffa657;
+}
+
+/* ============================================================================
+   Phase 3: Cmd+K Search Jump Target Pulse & CSS Custom Highlight API
+   ============================================================================ */
+
+::highlight(craft-search-hit) {
+  background-color: #fde047;
+  color: #1f2225;
+  text-decoration: underline;
+}
+
+.dark ::highlight(craft-search-hit) {
+  background-color: #ca8a04;
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+.craft-prosemirror [data-craft-search-pulse="true"] {
+  box-shadow: 0 0 0 2px var(--craft-accent), 0 0 0 6px var(--craft-accent-soft);
+  background-color: var(--craft-accent-soft);
+  border-radius: 10px;
+  transition: box-shadow 0.35s ease, background-color 0.35s ease;
+}

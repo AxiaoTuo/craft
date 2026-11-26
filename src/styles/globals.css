@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./editor.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+
+  /* Eliminate default browser blue focus outlines */
+  *:focus {
+    outline: none;
+  }
+
+  *:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 1.5px var(--craft-accent-border);
+  }
+
+  button,
+  [role="button"] {
+    cursor: default;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+/* Explicit opt-in text selection for document editor / content blocks */
+.craft-selectable {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+/* Ultra-thin macOS native-inspired scrollbars */
+.craft-scroll {
+  overscroll-behavior: none;
+  scrollbar-gutter: stable;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+
+.craft-scroll:hover::-webkit-scrollbar-thumb,
+.craft-scroll:focus-within::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
+.craft-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-thumb-hover);
+}
+
+/* Font stack helpers */
+.font-craft-sans {
+  font-family: var(--font-sans);
+}
+
+.font-craft-serif {
+  font-family: var(--font-serif);
+}
+
+.font-craft-mono {
+  font-family: var(--font-mono);
+}
