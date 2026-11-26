@@ -493,7 +493,7 @@ export function Sidebar() {
                   </span>
                 </div>
                 <span className="font-craft-mono text-[10px] opacity-75">
-                  8 MCP Tools
+                  9 MCP Tools
                 </span>
               </button>
             </div>
