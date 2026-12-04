@@ -12,6 +12,7 @@
 2. **数据与状态分离**：
    - 所有持久化操作通过 Tauri IPC (`invoke`) 交由 Rust 后端操作 SQLite，前端禁止直接写死数据或依赖 `localStorage` 作为主存储。
    - 保持 Block 数据结构的纯净与可扩展性，确保外部 Agent 通过 MCP/API 写入的 Block 与前端编辑器完全兼容。
+   - **Mounted Vault**：Blog-Notes 以 Markdown 文件为唯一事实源。应用经 Tauri IPC 访问，由 Rust 写入 Frontmatter、模板派生笔记、Inbox 快采或发布登记。已存在的正文只读，Vault 不进入 Craft 的 SQLite 空间。
 3. **代码质量与渐进式验证**：
    - 组件拆分清晰，TypeScript 严格类型检查，禁止使用 `any`。
    - 每次修改完成后，确保 Rust 端 (`cargo check`) 和前端 (`tsc --noEmit`) 无报错。

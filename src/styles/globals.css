@@ -101,3 +101,89 @@
 .font-craft-mono {
   font-family: var(--font-mono);
 }
+
+.font-craft-rounded {
+  font-family: var(--font-rounded);
+}
+
+/* Global Shortcut Hints Toggle Hook */
+html[data-shortcut-hints="false"] .craft-shortcut-hint {
+  display: none !important;
+}
+
+/* ============================================================================
+   Print & PDF Export Stylesheet (Cmd+P / Export PDF)
+   ============================================================================ */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  aside,
+  header[data-tauri-drag-region],
+  [role="tablist"],
+  [role="toolbar"],
+  [role="dialog"],
+  .craft-no-print {
+    display: none !important;
+  }
+
+  html,
+  body,
+  #root,
+  main {
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #1f2225 !important;
+  }
+
+  .craft-print-scroll {
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .craft-print-sheet {
+    max-width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #1f2225 !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .craft-card-nodeview,
+  .craft-table-block,
+  .craft-callout-block,
+  .craft-equation-block,
+  .craft-mermaid-block,
+  .craft-code-block,
+  .craft-file-block,
+  blockquote.craft-blockquote,
+  figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

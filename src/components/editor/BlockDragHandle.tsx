@@ -58,6 +58,8 @@ interface BlockDragHandleProps {
   editorShellRef: React.RefObject<HTMLDivElement | null>;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onAnnounce: (message: string) => void;
+  multiSelectActive?: boolean;
+  onShiftSelectBlock?: (blockId: string) => void;
 }
 
 function extractNodeRank(node: PMNode): string | null {
@@ -99,9 +101,12 @@ export function BlockDragHandle({
   editorShellRef,
   scrollContainerRef,
   onAnnounce,
+  multiSelectActive = false,
+  onShiftSelectBlock,
 }: BlockDragHandleProps) {
   const selectBlock = useAppStore((s) => s.selectBlock);
   const convertBlockToCard = useAppStore((s) => s.convertBlockToCard);
+  const isEditable = Boolean(editor?.isEditable);
 
   const [hovered, setHovered] = useState<HoveredBlockTarget | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<{
@@ -257,7 +262,13 @@ export function BlockDragHandle({
   // Track pointer movement across the editor shell (including left gutter)
   useEffect(() => {
     const shell = editorShellRef.current;
-    if (!shell || !editor) return;
+    if (!shell || !editor || !isEditable || multiSelectActive) {
+      setHovered(null);
+      if (multiSelectActive || !isEditable) {
+        setMenuAnchor(null);
+      }
+      return;
+    }
 
     const onPointerMove = (e: PointerEvent) => {
       if (activeDragRef.current || menuAnchor) return;
@@ -276,7 +287,14 @@ export function BlockDragHandle({
       shell.removeEventListener("pointermove", onPointerMove);
       shell.removeEventListener("pointerleave", onPointerLeave);
     };
-  }, [editor, editorShellRef, menuAnchor, resolveHoveredAtClientY]);
+  }, [
+    editor,
+    editorShellRef,
+    isEditable,
+    menuAnchor,
+    multiSelectActive,
+    resolveHoveredAtClientY,
+  ]);
 
   /**
    * Computes drop indicator using layout midpoints (modern-web-guidance `drag-and-drop`).
@@ -878,9 +896,13 @@ export function BlockDragHandle({
             whileHover={{ opacity: 1, scale: 1.05 }}
             transition={CRAFT_SNAPPY_SPRING}
             onPointerDown={(e) => {
-              if (e.button !== 0) return;
+              if (!isEditable || e.button !== 0) return;
               e.preventDefault();
               e.stopPropagation();
+              if (e.shiftKey && activeTarget.blockId && onShiftSelectBlock) {
+                onShiftSelectBlock(activeTarget.blockId);
+                return;
+              }
               e.currentTarget.setPointerCapture(e.pointerId);
               activeDragRef.current = {
                 pointerId: e.pointerId,

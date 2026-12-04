@@ -40,6 +40,12 @@
 
 ---
 
+### Blog-Notes 主编台
+
+挂载的 Blog-Notes 以 Markdown 为唯一事实源。Rust 负责索引和写回事务，库内校验脚本负责规则裁决。阅读页复用现有 Markdown 转换器和只读 TipTap，图片和 PDF 通过 `vault://` 加载。Craft 空间继续使用 SQLite。详细契约见 [主编台设计](blog_notes_vault_design.md)。
+
+---
+
 ## 3. 黄金技术栈选型
 
 | 模块 | 选型方案 | 选型理由 |

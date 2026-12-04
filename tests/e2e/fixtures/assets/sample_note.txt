@@ -1,0 +1,2 @@
+XT Craft E2E Fixture Attachment
+Line 2: UTF-8 中文内容 & symbols <>&"'

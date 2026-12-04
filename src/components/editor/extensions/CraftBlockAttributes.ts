@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
+import { createSearchPulsePlugin } from "@/lib/editorBridge";
 import { createBlockId, generateRankBetween } from "@/lib/fractionalRank";
 
 const BLOCK_NODE_TYPES = [
@@ -17,6 +18,12 @@ const BLOCK_NODE_TYPES = [
   "craftCallout",
   "craftImage",
   "craftCard",
+  "craftToggle",
+  "craftTable",
+  "craftEquation",
+  "craftMermaid",
+  "craftFile",
+  "craftPageBreak",
 ];
 
 const UNIQUE_BLOCK_ID_KEY = new PluginKey("craftUniqueBlockId");
@@ -99,6 +106,26 @@ export const CraftBlockAttributes = Extension.create({
           },
         },
       },
+      {
+        types: ["paragraph", "heading", "blockquote", "craftCallout"],
+        attributes: {
+          indent: {
+            default: 0,
+            parseHTML: (element) => {
+              const raw = Number(element.getAttribute("data-indent") ?? 0);
+              if (!Number.isFinite(raw)) return 0;
+              return Math.max(0, Math.min(6, Math.trunc(raw)));
+            },
+            renderHTML: (attributes) => {
+              const val = Number(attributes.indent ?? 0);
+              if (!Number.isFinite(val) || val <= 0) return {};
+              return {
+                "data-indent": String(Math.max(0, Math.min(6, Math.trunc(val)))),
+              };
+            },
+          },
+        },
+      },
     ];
   },
 
@@ -151,10 +178,22 @@ export const CraftBlockAttributes = Extension.create({
 
             const isTopLevelNonList =
               parent === newState.doc && !listWrapperTypes.has(node.type.name);
-            const isListItem =
+            const rawIsListItem =
               node.type.name === "taskItem" || node.type.name === "listItem";
+            let isTopLevelListItem = false;
+            if (rawIsListItem) {
+              let insideToggle = false;
+              const $p = newState.doc.resolve(pos);
+              for (let d = $p.depth; d >= 1; d -= 1) {
+                if ($p.node(d).type.name === "craftToggle") {
+                  insideToggle = true;
+                  break;
+                }
+              }
+              isTopLevelListItem = !insideToggle;
+            }
 
-            if (isTopLevelNonList || isListItem) {
+            if (isTopLevelNonList || isTopLevelListItem) {
               const rawRank =
                 typeof node.attrs?.rank === "string" &&
                 node.attrs.rank.length > 0
@@ -221,6 +260,7 @@ export const CraftBlockAttributes = Extension.create({
           return modified ? tr : null;
         },
       }),
+      createSearchPulsePlugin(),
     ];
   },
 });

@@ -3,6 +3,7 @@ import type {
   DocumentPage,
   FolderNode,
   KnowledgeSpace,
+  TemplateDto,
 } from "@/types/block";
 
 export const INITIAL_SPACES: KnowledgeSpace[] = [
@@ -964,5 +965,139 @@ export const INITIAL_DOCUMENTS: DocumentPage[] = [
         },
       },
     ],
+  },
+  {
+    id: "doc-unsorted-inbox",
+    parentId: null,
+    spaceId: "space-personal",
+    folderId: null,
+    title: "灵感收件箱 · Unsorted Inbox",
+    subtitle: "未归档至文件夹的根目录文档示例，支持快速整理或直接写作",
+    icon: "📥",
+    rank: "a6",
+    updatedAt: "今天 10:30",
+    starred: false,
+    trashed: false,
+    pageStyle: {
+      fontFamily: "sans",
+      backdrop: "paper",
+      pageWidth: "standard",
+      showCoverBand: false,
+      showSubtitleMeta: true,
+    },
+    blocks: [
+      {
+        id: "blk-unsorted-1",
+        parentId: "doc-unsorted-inbox",
+        type: "todo",
+        rank: "a1",
+        content: {
+          text: "整理本周零散想法与 #inbox/triage 待办事项",
+          checked: false,
+        },
+        style: {
+          hierarchy: "body",
+          decoration: "none",
+          align: "left",
+          listStyle: "todo",
+          todoState: "open",
+          color: "default",
+        },
+      },
+    ],
+  },
+];
+
+export const INITIAL_TEMPLATES: TemplateDto[] = [
+  {
+    id: "tpl-daily-note",
+    spaceId: null,
+    name: "Daily Note",
+    category: "Calendar",
+    icon: "📅",
+    description: "今日核心聚焦、待办清单、日程会议与灵感随记",
+    contentMarkdown:
+      "# {{title}}\n\n> 📅 {{date}} · {{weekday}}\n\n## 今日核心聚焦\n- [ ] 完成今天最重要的一件事\n\n## 日程与会议记录\n+ 晨会同步与关键结论\n\n## 灵感与随记\n记录今天的想法、摘录或由 Agent 追加的内容。",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  },
+  {
+    id: "tpl-meeting-notes",
+    spaceId: null,
+    name: "Meeting Notes",
+    category: "Meetings",
+    icon: "🤝",
+    description: "参会人、议程、核心讨论结论与 Action Items",
+    contentMarkdown:
+      "# {{title}}\n\n> 🤝 {{date}} {{weekday}} · 会议纪要\n\n## 参会人员与背景\n- 主持人：\n- 参会人：\n\n## 议程与讨论要点\n+ 议题一：现状同步\n+ 议题二：关键决策与方案对比\n\n## Action Items\n- [ ] 明确负责人与截止时间",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  },
+  {
+    id: "tpl-weekly-review",
+    spaceId: null,
+    name: "Weekly Review",
+    category: "Personal",
+    icon: "🧭",
+    description: "本周成果、关键指标、复盘反思与下周优先事项",
+    contentMarkdown:
+      "# {{title}}\n\n> 🧭 周度复盘 · {{date}}\n\n## 本周核心成果\n- \n\n## 关键指标快照\n| 维度 | 目标 | 实际完成 |\n| :--- | :--- | :--- |\n| 交付进度 | 100% | — |\n\n## 反思与改进\n+ 什么做得好？\n+ 下周需要停止或调整的事？\n\n## 下周 Top 3 优先级\n- [ ] 优先级 1",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  },
+  {
+    id: "tpl-project-brief",
+    spaceId: null,
+    name: "Project Brief",
+    category: "Work & Product",
+    icon: "🚀",
+    description: "背景目标、成功指标、里程碑表格与风险清单",
+    contentMarkdown:
+      "# {{title}}\n\n> 🚀 项目立项书 · {{date}}\n\n## 背景与目标\n阐述核心用户痛点与预期收益。\n\n## 里程碑规划\n| 阶段 | 交付物 | 状态 |\n| :--- | :--- | :--- |\n| M1 | 需求与架构确认 | 进行中 |\n| M2 | 核心功能上线 | 待开始 |\n\n## 风险与应对\n- [ ] 梳理外部依赖与回滚预案",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  },
+  {
+    id: "tpl-technical-spec",
+    spaceId: null,
+    name: "Technical Spec",
+    category: "Documentation",
+    icon: "📐",
+    description: "架构背景、接口契约、数据模型、安全边界与验证方案",
+    contentMarkdown:
+      "# {{title}}\n\n> 📐 技术规格书 · {{date}}\n\n## 1. 架构概述\n描述模块职责与数据流。\n\n## 2. 接口与数据模型\n```ts\nexport interface SpecContract {\n  id: string;\n}\n```\n\n## 3. 安全边界与验证\n- [ ] 单元测试覆盖边界条件\n- [ ] 类型检查与构建通过",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  },
+  {
+    id: "tpl-reading-note",
+    spaceId: null,
+    name: "Reading Note",
+    category: "Personal",
+    icon: "📖",
+    description: "核心论点、金句摘录、批判性思考与行动迁移",
+    contentMarkdown:
+      "# {{title}}\n\n> 📖 深度阅读笔记 · {{date}}\n\n## 核心论点\n用三句话概括作者想解决的核心问题。\n\n## 金句与结构摘录\n> 原文摘录与页码标注\n\n## 迁移与行动\n- [ ] 将书中方法论应用到当前项目",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+  },
+  {
+    id: "tpl-decision-log",
+    spaceId: null,
+    name: "Decision Log (ADR)",
+    category: "Documentation",
+    icon: "⚖️",
+    description: "决策背景、备选方案对比表、最终取舍与影响范围",
+    contentMarkdown:
+      "# {{title}}\n\n> ⚖️ Architecture Decision Record · {{date}}\n\n## 决策背景\n说明需要做出技术或产品取舍的上下文。\n\n## 备选方案对比\n| 方案 | 优势 | 劣势 |\n| :--- | :--- | :--- |\n| 方案 A | 简单可控 | 扩展受限 |\n| 方案 B | 长期收益高 | 初期成本高 |\n\n## 最终决定与影响\n记录最终选型、豁免边界及后续验证项。",
+    isBuiltin: true,
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
   },
 ];

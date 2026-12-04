@@ -1,0 +1,32 @@
+{
+  "pathTraversals": [
+    "../../etc/passwd",
+    "../escape.png",
+    "/etc/passwd",
+    "sub\\..\\bad.bin",
+    "bad\u0000.png",
+    ""
+  ],
+  "invalidBase64": [
+    "!!!not-base64!!!",
+    "YWJj===",
+    ""
+  ],
+  "ftsInjectionQueries": [
+    "",
+    "   ",
+    "AND OR NOT * \"unclosed",
+    "'; DROP TABLE blocks; --"
+  ],
+  "malformedJsonRpcPayloads": [
+    "{malformed",
+    "{}",
+    "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"tools/list\"}"
+  ],
+  "invalidSettingsEnums": [
+    { "field": "theme", "value": "neon-invalid" },
+    { "field": "defaultFont", "value": "comic-sans" },
+    { "field": "completedTaskStyle", "value": "explode" },
+    { "field": "blockSpacing", "value": "ultra-compact" }
+  ]
+}

@@ -23,6 +23,7 @@ function CraftCalloutView({
   editor,
 }: ReactNodeViewProps) {
   const theme = useAppStore((s) => s.theme);
+  const isEditable = editor.isEditable;
   const icon = typeof node.attrs.icon === "string" ? node.attrs.icon : "💡";
   const colorId = (node.attrs.color ?? "blue") as BlockColorId;
   const decoration = (node.attrs.decoration ?? "block") as BlockDecoration;
@@ -68,40 +69,50 @@ function CraftCalloutView({
       />
 
       {/* Interactive Callout Emoji Switcher */}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger asChild>
+      <DropdownMenu.Root open={isEditable ? undefined : false}>
+        <DropdownMenu.Trigger asChild disabled={!isEditable}>
           <button
             type="button"
+            disabled={!isEditable}
             contentEditable={false}
             aria-label="切换提示框图标"
             onMouseDown={(e) => e.preventDefault()}
-            className="ml-1.5 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-[15px] transition-transform hover:scale-110 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] select-none"
+            className={`ml-1.5 mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-[15px] select-none ${
+              isEditable
+                ? "transition-transform hover:scale-110 hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                : "cursor-default"
+            }`}
           >
             {icon}
           </button>
         </DropdownMenu.Trigger>
 
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            align="start"
-            sideOffset={6}
-            onCloseAutoFocus={(e) => {
-              e.preventDefault();
-              editor.commands.focus();
-            }}
-            className="z-50 grid grid-cols-4 gap-1 rounded-[11px] border border-[var(--border-strong)] bg-[var(--bg-popover)] p-1.5 shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
-          >
-            {CALLOUT_ICONS.map((emoji) => (
-              <DropdownMenu.Item
-                key={emoji}
-                onSelect={() => updateAttributes({ icon: emoji })}
-                className="flex h-7 w-7 items-center justify-center rounded-[7px] text-[15px] outline-none data-[highlighted]:bg-[var(--craft-accent-soft)]"
-              >
-                {emoji}
-              </DropdownMenu.Item>
-            ))}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+        {isEditable && (
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              align="start"
+              sideOffset={6}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+                editor.commands.focus();
+              }}
+              className="z-50 grid grid-cols-4 gap-1 rounded-[11px] border border-[var(--border-strong)] bg-[var(--bg-popover)] p-1.5 shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
+            >
+              {CALLOUT_ICONS.map((emoji) => (
+                <DropdownMenu.Item
+                  key={emoji}
+                  onSelect={() => {
+                    if (!isEditable) return;
+                    updateAttributes({ icon: emoji });
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded-[7px] text-[15px] outline-none data-[highlighted]:bg-[var(--craft-accent-soft)]"
+                >
+                  {emoji}
+                </DropdownMenu.Item>
+              ))}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        )}
       </DropdownMenu.Root>
 
       <NodeViewContent className="craft-selectable min-w-0 flex-1 text-[15px] leading-[1.68]" />
@@ -154,7 +165,7 @@ export const CraftCalloutBlock = Node.create({
   addKeyboardShortcuts() {
     return {
       Enter: ({ editor }) => {
-        if (!editor.isActive("craftCallout")) return false;
+        if (!editor.isEditable || !editor.isActive("craftCallout")) return false;
         const { $from, empty } = editor.state.selection;
         if (!empty || $from.parent.type.name !== "craftCallout") return false;
         // Exit Callout into a fresh paragraph below when pressing Enter at the end

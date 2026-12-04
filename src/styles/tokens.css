@@ -52,6 +52,12 @@
     "Hiragino Sans GB", system-ui, sans-serif;
   --font-serif: ui-serif, "New York", "Songti SC", "STSong", Georgia, Cambria, serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+  --font-rounded: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Hiragino Sans GB", system-ui, sans-serif;
+
+  /* Block Rhythm Tokens */
+  --craft-block-gap-y: 0.38em;
+  --craft-heading-gap-top: 1.05em;
 }
 
 .dark {

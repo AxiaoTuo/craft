@@ -59,6 +59,7 @@ export function FolderTreeItem({
   const toggleFolderExpanded = useAppStore((s) => s.toggleFolderExpanded);
   const selectSidebarItem = useAppStore((s) => s.selectSidebarItem);
   const openDocument = useAppStore((s) => s.openDocument);
+  const openTab = useAppStore((s) => s.openTab);
   const createFolder = useAppStore((s) => s.createFolder);
   const renameFolder = useAppStore((s) => s.renameFolder);
   const deleteFolder = useAppStore((s) => s.deleteFolder);
@@ -207,6 +208,13 @@ export function FolderTreeItem({
         label: "打开",
         icon: FileText,
         onSelect: () => openDocument(doc.id),
+      },
+      {
+        type: "item",
+        id: `open-tab-doc-${doc.id}`,
+        label: "在新标签页中打开",
+        icon: Copy,
+        onSelect: () => openTab({ viewMode: "document", docId: doc.id }),
       },
       {
         type: "item",
@@ -462,7 +470,14 @@ export function FolderTreeItem({
                   <button
                     key={doc.id}
                     type="button"
-                    onClick={() => openDocument(doc.id)}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey) {
+                        e.preventDefault();
+                        openTab({ viewMode: "document", docId: doc.id });
+                      } else {
+                        openDocument(doc.id);
+                      }
+                    }}
                     onContextMenu={(e) => handleDocContextMenu(e, doc)}
                     style={{ paddingLeft: `${paddingLeft + 22}px` }}
                     className={`flex h-[28px] w-full items-center gap-2 rounded-[7px] pr-2 text-left text-[12.5px] transition-colors ${

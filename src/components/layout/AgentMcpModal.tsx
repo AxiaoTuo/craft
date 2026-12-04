@@ -411,9 +411,9 @@ export function AgentMcpModal() {
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild>
               <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ opacity: 0, pointerEvents: "auto" }}
+                animate={{ opacity: 1, pointerEvents: "auto" }}
+                exit={{ opacity: 0, pointerEvents: "none", transition: { duration: 0.08 } }}
                 transition={CRAFT_SNAPPY_SPRING}
                 className="fixed inset-0 z-50 bg-black/28 backdrop-blur-[3px] dark:bg-black/55"
               />
@@ -421,11 +421,11 @@ export function AgentMcpModal() {
 
             <Dialog.Content asChild>
               <motion.div
-                initial={{ opacity: 0, scale: 0.96, y: -10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: -8 }}
+                initial={{ opacity: 0, scale: 0.96, y: -10, pointerEvents: "auto" }}
+                animate={{ opacity: 1, scale: 1, y: 0, pointerEvents: "auto" }}
+                exit={{ opacity: 0, scale: 0.97, y: -8, pointerEvents: "none", transition: { duration: 0.08 } }}
                 transition={CRAFT_SNAPPY_SPRING}
-                className="fixed left-1/2 top-[7%] z-50 flex max-h-[86vh] w-[660px] max-w-[94vw] -translate-x-1/2 flex-col overflow-hidden rounded-[18px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
+                className="pointer-events-auto fixed left-1/2 top-[7%] z-50 flex max-h-[86vh] w-[660px] max-w-[94vw] -translate-x-1/2 flex-col overflow-hidden rounded-[18px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
               >
                 {/* Modal Header */}
                 <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">

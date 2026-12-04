@@ -1,20 +1,33 @@
 import type { Editor } from "@tiptap/core";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  Calendar,
   CheckSquare,
+  ChevronRightSquare,
   Code2,
   CornerDownLeft,
+  Eraser,
+  GitBranch,
   Heading1,
   Heading2,
   Heading3,
   Image as ImageIcon,
   Layers,
+  Link2,
   List,
   ListOrdered,
   Minus,
+  Paperclip,
   Quote,
+  SeparatorHorizontal,
+  Sigma,
   Sparkles,
   Square,
+  Table2,
   Type,
 } from "lucide-react";
 import {
@@ -26,7 +39,12 @@ import {
   type MutableRefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { resolveActiveBlockId } from "@/lib/editorBridge";
+import {
+  clearBlockAndInlineFormatting,
+  insertDateBadgeAtSelection,
+  resolveActiveBlockId,
+} from "@/lib/editorBridge";
+import { createDefaultTableData } from "@/lib/formula";
 import { CRAFT_SNAPPY_SPRING } from "@/lib/motion";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -34,16 +52,35 @@ export interface SlashMenuKeyBridge {
   handleKeyDown: (event: KeyboardEvent) => boolean;
 }
 
+interface SlashExecuteHelpers {
+  onOpenWikiMenu?: () => void;
+}
+
 interface SlashCommandItem {
   id: string;
-  group: "基础排版" | "列表与引用" | "代码与媒体" | "Craft 装饰";
+  group:
+    | "基础排版"
+    | "列表与引用"
+    | "高级内容块"
+    | "代码与媒体"
+    | "日期与引用"
+    | "Craft 装饰与格式";
   label: string;
   description: string;
   shortcut: string;
   keywords: string[];
   icon: typeof Type;
   accentClass: string;
-  execute: (editor: Editor) => void;
+  execute: (editor: Editor, helpers: SlashExecuteHelpers) => void;
+}
+
+function getOffsetDateIso(days: number): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${String(dt.getDate()).padStart(2, "0")}`;
 }
 
 const SLASH_COMMANDS: SlashCommandItem[] = [
@@ -123,7 +160,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     id: "todo",
     group: "列表与引用",
     label: "待办清单",
-    description: "带弹簧勾选微动效的任务项",
+    description: "支持完成 / 取消三态与日程日期的任务项",
     shortcut: "[]",
     keywords: ["todo", "task", "checkbox", "check", "daiban", "待办", "任务"],
     icon: CheckSquare,
@@ -156,6 +193,27 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     accentClass: "text-amber-500",
     execute: (editor) => {
       editor.chain().focus().toggleOrderedList().run();
+    },
+  },
+  {
+    id: "toggle",
+    group: "列表与引用",
+    label: "折叠列表 (Toggle)",
+    description: "可展开与折叠子内容块的列表容器",
+    shortcut: "+ ",
+    keywords: ["toggle", "collapse", "accordion", "zhedie", "折叠", "展开"],
+    icon: ChevronRightSquare,
+    accentClass: "text-[#0087FF] dark:text-[#2EC8FF]",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "craftToggle",
+          attrs: { toggleOpen: true },
+          content: [{ type: "paragraph" }],
+        })
+        .run();
     },
   },
   {
@@ -192,6 +250,94 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    id: "table",
+    group: "高级内容块",
+    label: "数据表格 (Table)",
+    description: "支持标题行列、排序与 SUM/AVERAGE 公式",
+    shortcut: "TBL",
+    keywords: ["table", "grid", "sheet", "biaoge", "表格", "公式"],
+    icon: Table2,
+    accentClass: "text-sky-500",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "craftTable",
+          attrs: { tableData: createDefaultTableData(3, 3) },
+        })
+        .run();
+    },
+  },
+  {
+    id: "equation",
+    group: "高级内容块",
+    label: "TeX 公式块 (Formula)",
+    description: "本地零网络实时渲染 LaTeX 数学公式",
+    shortcut: "$$",
+    keywords: [
+      "formula",
+      "equation",
+      "tex",
+      "latex",
+      "math",
+      "gongshi",
+      "公式",
+      "数学",
+    ],
+    icon: Sigma,
+    accentClass: "text-indigo-500",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "craftEquation",
+          attrs: { latex: "" },
+        })
+        .run();
+    },
+  },
+  {
+    id: "mermaid",
+    group: "高级内容块",
+    label: "Mermaid 图表",
+    description: "支持 flowchart / sequence / mindmap / pie",
+    shortcut: "SVG",
+    keywords: ["mermaid", "diagram", "flowchart", "chart", "图表", "流程图"],
+    icon: GitBranch,
+    accentClass: "text-emerald-500",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "craftMermaid",
+          attrs: {
+            code: "flowchart TD\n  A[需求输入] --> B{本地解析}\n  B -->|有效| C[渲染 SVG 图表]\n  B -->|语法错误| D[诊断提示]",
+          },
+        })
+        .run();
+    },
+  },
+  {
+    id: "pagebreak",
+    group: "高级内容块",
+    label: "分页符 (Page Break)",
+    description: "打印与导出 PDF 时强制在此处换页",
+    shortcut: "===",
+    keywords: ["pagebreak", "break", "print", "fenye", "分页符", "换页"],
+    icon: SeparatorHorizontal,
+    accentClass: "text-[var(--text-muted)]",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent([{ type: "craftPageBreak" }, { type: "paragraph" }])
+        .run();
+    },
+  },
+  {
     id: "code",
     group: "代码与媒体",
     label: "代码块",
@@ -218,16 +364,16 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
-    id: "divider",
+    id: "file",
     group: "代码与媒体",
-    label: "分割线",
-    description: "细腻的 1px 章节呼吸分割线",
-    shortcut: "---",
-    keywords: ["divider", "hr", "line", "fenge", "分割线", "水平线"],
-    icon: Minus,
-    accentClass: "text-[var(--text-muted)]",
+    label: "本地文件附件 (File)",
+    description: "持久化存储 PDF / 文档 / 任意本地附件",
+    shortcut: "FILE",
+    keywords: ["file", "attachment", "pdf", "fujian", "文件", "附件"],
+    icon: Paperclip,
+    accentClass: "text-amber-500",
     execute: (editor) => {
-      editor.chain().focus().setHorizontalRule().run();
+      editor.chain().focus().insertContent({ type: "craftFile" }).run();
     },
   },
   {
@@ -262,6 +408,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
             icon: "🗂️",
             cardBadge: "Subpage Card",
             cardTheme: "sunset",
+            cardLayout: "wide",
             color: "amber",
           },
         })
@@ -269,8 +416,137 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
     },
   },
   {
+    id: "divider-extralight",
+    group: "代码与媒体",
+    label: "分割线 · 极细 (ExtraLight)",
+    description: "轻盈细腻的极细分隔线",
+    shortcut: "..-",
+    keywords: ["divider", "line", "extralight", "极细", "分割线"],
+    icon: Minus,
+    accentClass: "text-[var(--text-muted)]",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          { type: "horizontalRule", attrs: { lineWeight: "extralight" } },
+          { type: "paragraph" },
+        ])
+        .run();
+    },
+  },
+  {
+    id: "divider-light",
+    group: "代码与媒体",
+    label: "分割线 · 轻柔 (Light)",
+    description: "柔和淡雅的轻量化分隔线",
+    shortcut: ".--",
+    keywords: ["divider", "line", "light", "轻柔", "细分割线"],
+    icon: Minus,
+    accentClass: "text-[var(--text-muted)]",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          { type: "horizontalRule", attrs: { lineWeight: "light" } },
+          { type: "paragraph" },
+        ])
+        .run();
+    },
+  },
+  {
+    id: "divider",
+    group: "代码与媒体",
+    label: "分割线 · 标准 (Regular)",
+    description: "细腻的 1.5px 章节呼吸分割线",
+    shortcut: "---",
+    keywords: ["divider", "hr", "line", "regular", "fenge", "分割线", "水平线"],
+    icon: Minus,
+    accentClass: "text-[var(--text-muted)]",
+    execute: (editor) => {
+      editor.chain().focus().setHorizontalRule().run();
+    },
+  },
+  {
+    id: "divider-strong",
+    group: "代码与媒体",
+    label: "分割线 · 粗重 (Strong)",
+    description: "强调章节转场的粗重分割线",
+    shortcut: "=--",
+    keywords: ["divider", "line", "strong", "bold", "粗分割线", "分隔线"],
+    icon: Minus,
+    accentClass: "text-[var(--text-primary)]",
+    execute: (editor) => {
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          { type: "horizontalRule", attrs: { lineWeight: "strong" } },
+          { type: "paragraph" },
+        ])
+        .run();
+    },
+  },
+  {
+    id: "block-link",
+    group: "日期与引用",
+    label: "引用页面 / 内容块",
+    description: "插入指向其他文档、卡片或块的双向链接",
+    shortcut: "[[",
+    keywords: ["link", "wikilink", "mention", "page", "block", "引用", "双链"],
+    icon: Link2,
+    accentClass: "text-[#0087FF] dark:text-[#2EC8FF]",
+    execute: (_editor, helpers) => {
+      helpers.onOpenWikiMenu?.();
+    },
+  },
+  {
+    id: "date-today",
+    group: "日期与引用",
+    label: "插入今天日期徽章 (Today)",
+    description: "嵌入可点击的今日日期徽章",
+    shortcut: "@Today",
+    keywords: ["today", "date", "jintian", "今天", "日期"],
+    icon: Calendar,
+    accentClass: "text-amber-500",
+    execute: (editor) => {
+      insertDateBadgeAtSelection(editor, getOffsetDateIso(0), "Today · 今天");
+    },
+  },
+  {
+    id: "date-tomorrow",
+    group: "日期与引用",
+    label: "插入明天日期徽章 (Tomorrow)",
+    description: "嵌入可点击的明日日期徽章",
+    shortcut: "@Tmr",
+    keywords: ["tomorrow", "date", "mingtian", "明天", "日期"],
+    icon: Calendar,
+    accentClass: "text-amber-500",
+    execute: (editor) => {
+      insertDateBadgeAtSelection(editor, getOffsetDateIso(1), "Tomorrow · 明天");
+    },
+  },
+  {
+    id: "date-yesterday",
+    group: "日期与引用",
+    label: "插入昨天日期徽章 (Yesterday)",
+    description: "嵌入可点击的昨日日期徽章",
+    shortcut: "@Yest",
+    keywords: ["yesterday", "date", "zuotian", "昨天", "日期"],
+    icon: Calendar,
+    accentClass: "text-amber-500",
+    execute: (editor) => {
+      insertDateBadgeAtSelection(
+        editor,
+        getOffsetDateIso(-1),
+        "Yesterday · 昨天"
+      );
+    },
+  },
+  {
     id: "turn-into-card",
-    group: "Craft 装饰",
+    group: "Craft 装饰与格式",
     label: "块转卡片（原地收纳）",
     description: "保留当前块文字标题并坍缩为嵌套卡片",
     shortcut: "⌘⇧G",
@@ -286,7 +562,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     id: "focus-dec",
-    group: "Craft 装饰",
+    group: "Craft 装饰与格式",
     label: "Focus 聚焦竖线",
     description: "为当前段落添加左侧强调色竖线",
     shortcut: "Focus",
@@ -310,7 +586,7 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
   },
   {
     id: "block-dec",
-    group: "Craft 装饰",
+    group: "Craft 装饰与格式",
     label: "Block 底色卡片",
     description: "为当前段落包裹温润底色块",
     shortcut: "Block",
@@ -332,6 +608,71 @@ const SLASH_COMMANDS: SlashCommandItem[] = [
       }
     },
   },
+  {
+    id: "align-left",
+    group: "Craft 装饰与格式",
+    label: "左对齐 (Align Left)",
+    description: "将当前块设为左对齐",
+    shortcut: "Left",
+    keywords: ["align", "left", "duiqi", "左对齐"],
+    icon: AlignLeft,
+    accentClass: "text-[var(--text-secondary)]",
+    execute: (editor) => {
+      editor.chain().focus().setTextAlign("left").run();
+    },
+  },
+  {
+    id: "align-center",
+    group: "Craft 装饰与格式",
+    label: "居中对齐 (Align Center)",
+    description: "将当前块设为居中对齐",
+    shortcut: "Center",
+    keywords: ["align", "center", "juzhong", "居中"],
+    icon: AlignCenter,
+    accentClass: "text-[var(--text-secondary)]",
+    execute: (editor) => {
+      editor.chain().focus().setTextAlign("center").run();
+    },
+  },
+  {
+    id: "align-right",
+    group: "Craft 装饰与格式",
+    label: "右对齐 (Align Right)",
+    description: "将当前块设为右对齐",
+    shortcut: "Right",
+    keywords: ["align", "right", "youduiqi", "右对齐"],
+    icon: AlignRight,
+    accentClass: "text-[var(--text-secondary)]",
+    execute: (editor) => {
+      editor.chain().focus().setTextAlign("right").run();
+    },
+  },
+  {
+    id: "align-justify",
+    group: "Craft 装饰与格式",
+    label: "两端对齐 (Justify)",
+    description: "将当前块设为两端对齐",
+    shortcut: "Justify",
+    keywords: ["align", "justify", "两端对齐"],
+    icon: AlignJustify,
+    accentClass: "text-[var(--text-secondary)]",
+    execute: (editor) => {
+      editor.chain().focus().setTextAlign("justify").run();
+    },
+  },
+  {
+    id: "clear-format",
+    group: "Craft 装饰与格式",
+    label: "清除格式 (Clear Formatting)",
+    description: "重置当前块为默认正文段落并清除行内样式",
+    shortcut: "Clear",
+    keywords: ["clear", "reset", "plain", "format", "清除格式", "重置"],
+    icon: Eraser,
+    accentClass: "text-rose-500",
+    execute: (editor) => {
+      clearBlockAndInlineFormatting(editor);
+    },
+  },
 ];
 
 interface SlashTriggerMatch {
@@ -347,11 +688,13 @@ interface SlashCommandMenuProps {
   docId?: string;
   editor: Editor | null;
   keyBridgeRef: MutableRefObject<SlashMenuKeyBridge | null>;
+  onOpenWikiMenu?: () => void;
 }
 
 export function SlashCommandMenu({
   editor,
   keyBridgeRef,
+  onOpenWikiMenu,
 }: SlashCommandMenuProps) {
   const [trigger, setTrigger] = useState<SlashTriggerMatch | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -374,17 +717,21 @@ export function SlashCommandMenu({
 
   const executeSelection = useCallback(
     (item: SlashCommandItem | undefined) => {
-      if (!editor || !trigger || !item) return;
-      // Delete the `/query` text first, then execute block transformation
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: trigger.slashFrom, to: trigger.cursorTo })
-        .run();
-      item.execute(editor);
+      if (!editor || !trigger || !item || !editor.isEditable) return;
+      const snap = trigger;
       setTrigger(null);
+      const docSize = editor.state.doc.content.size;
+      const from = Math.max(0, Math.min(snap.slashFrom, docSize));
+      const to = Math.max(from, Math.min(snap.cursorTo, docSize));
+      if (to > from) {
+        const rangeText = editor.state.doc.textBetween(from, to, "\n", "\ufffc");
+        if (rangeText.includes("/")) {
+          editor.chain().focus().deleteRange({ from, to }).run();
+        }
+      }
+      item.execute(editor, { onOpenWikiMenu });
     },
-    [editor, trigger]
+    [editor, onOpenWikiMenu, trigger]
   );
 
   // Sync slash detection with editor transactions
@@ -392,7 +739,8 @@ export function SlashCommandMenu({
     if (!editor) return;
 
     const evaluateSlashState = () => {
-      if (!editor.isFocused) {
+      if (!editor.isEditable || !editor.isFocused) {
+        setTrigger(null);
         return;
       }
 
@@ -439,7 +787,7 @@ export function SlashCommandMenu({
 
       const coords = editor.view.coordsAtPos(slashFrom);
       const menuEstimatedHeight = 336;
-      const menuWidth = 292;
+      const menuWidth = 296;
       const placeAbove =
         coords.bottom + menuEstimatedHeight > window.innerHeight - 16 &&
         coords.top > menuEstimatedHeight + 24;
@@ -478,7 +826,11 @@ export function SlashCommandMenu({
     if (!trigger) return;
     const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null;
-      if (menuContainerRef.current && target && menuContainerRef.current.contains(target)) {
+      if (
+        menuContainerRef.current &&
+        target &&
+        menuContainerRef.current.contains(target)
+      ) {
         return;
       }
       setTrigger(null);
@@ -557,7 +909,6 @@ export function SlashCommandMenu({
 
   if (typeof document === "undefined") return null;
 
-  // Group filtered commands while keeping flat index mapping for keyboard navigation
   const groupedSections: Array<{
     group: SlashCommandItem["group"];
     entries: Array<{ item: SlashCommandItem; flatIndex: number }>;
@@ -587,16 +938,20 @@ export function SlashCommandMenu({
             opacity: 0,
             scale: 0.95,
             y: trigger.placeAbove ? 6 : -6,
+            pointerEvents: "auto",
           }}
           animate={{
             opacity: 1,
             scale: 1,
             y: 0,
+            pointerEvents: "auto",
           }}
           exit={{
             opacity: 0,
             scale: 0.96,
             y: trigger.placeAbove ? 4 : -4,
+            pointerEvents: "none",
+            transition: { duration: 0.06 },
           }}
           transition={CRAFT_SNAPPY_SPRING}
           style={{
@@ -605,7 +960,7 @@ export function SlashCommandMenu({
             top: trigger.top,
             transformOrigin: trigger.placeAbove ? "bottom left" : "top left",
           }}
-          className={`z-50 flex w-[292px] flex-col overflow-hidden rounded-[13px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none ${
+          className={`z-50 flex w-[296px] flex-col overflow-hidden rounded-[13px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none ${
             trigger.placeAbove ? "-translate-y-full" : ""
           }`}
         >
@@ -622,7 +977,7 @@ export function SlashCommandMenu({
           </div>
 
           {/* Scrollable Command List */}
-          <div className="craft-scroll max-h-[288px] overflow-y-auto p-1.5">
+          <div className="craft-scroll max-h-[300px] overflow-y-auto p-1.5">
             {filteredCommands.length === 0 ? (
               <div className="px-3 py-6 text-center text-[12px] text-[var(--text-muted)]">
                 未匹配到「{trigger.query}」相关块命令
@@ -647,7 +1002,6 @@ export function SlashCommandMenu({
                           role="option"
                           aria-selected={selected}
                           onMouseDown={(e) => {
-                            // Keep editor focus intact
                             e.preventDefault();
                           }}
                           onMouseEnter={() => setActiveIndex(flatIndex)}

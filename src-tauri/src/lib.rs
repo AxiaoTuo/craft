@@ -1,10 +1,12 @@
 pub mod db;
 pub mod markdown;
 pub mod mcp;
+pub mod menu;
 pub mod models;
 pub mod rank;
 pub mod seed;
 pub mod vector;
+mod vault;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -14,23 +16,30 @@ use tauri::{Emitter, Manager, State};
 use tokio::sync::broadcast;
 
 use crate::db::{
-    create_folder_record, create_space_record, delete_block_subtree, delete_folder_record,
-    empty_trash_in_space, export_page_markdown_record, get_vector_index_status as db_get_vector_index_status,
-    import_markdown_page_record, init_database, move_block_record, move_page_to_folder_record,
-    query_page_blocks, query_workspace_tree, reindex_all_embeddings, search_blocks_fts,
-    search_blocks_hybrid, update_folder_record, upsert_block_record, DbState,
+    create_folder_record, create_page_from_template_record, create_space_record,
+    create_template_record, delete_block_subtree, delete_folder_record, delete_template_record,
+    empty_trash_in_space, export_page_html_record, export_page_markdown_record,
+    export_page_textbundle_record, get_app_settings_record, get_backlinks_record,
+    get_vector_index_status as db_get_vector_index_status, import_markdown_page_record,
+    init_database, list_all_tags_record, list_all_tasks_record, list_templates_record,
+    move_block_record, move_page_to_folder_record, query_page_blocks, query_workspace_tree,
+    read_local_asset_record, reindex_all_embeddings, save_local_asset_record, search_blocks_fts,
+    search_blocks_hybrid, update_app_settings_record, update_folder_record, upsert_block_record,
+    DbState,
 };
 use crate::mcp::{
     bind_loopback_listener, build_agent_router, load_or_init_mcp_config, AgentRouterContext,
     AgentServerState, BlocksChangedCallback, TAURI_BLOCKS_CHANGED_EVENT,
 };
 use crate::models::{
-    AgentServerStatusDto, BlockRecordDto, CreateFolderInput, CreateSpaceInput, DeleteBlockInput,
-    DeleteFolderInput, EmptyTrashInput, ExportPageMarkdownDto, FolderRecord,
+    AgentServerStatusDto, AppSettingsDto, AssetDataDto, AssetDto, BacklinkDto, BlockRecordDto,
+    CreateFolderInput, CreateSpaceInput, CreateTemplateRequest, DeleteBlockInput,
+    DeleteFolderInput, EmptyTrashInput, ExportPageMarkdownDto, ExportPayloadDto, FolderRecord,
     ImportMarkdownPageInput, ImportMarkdownPageResult, MoveBlockInput, MoveBlockResult,
     MovePageToFolderInput, SearchBlocksInput, SearchBlocksResponse, SemanticSearchInput,
-    SemanticSearchResponse, SpaceRecord, UpdateFolderInput, UpdateMcpAuthInput, UpsertBlockInput,
-    VectorIndexStatusDto, WorkspaceTreeDto,
+    SemanticSearchResponse, SpaceRecord, TagSummaryDto, TaskItemDto, TemplateDto,
+    UpdateFolderInput, UpdateMcpAuthInput, UpsertBlockInput, VectorIndexStatusDto,
+    WorkspaceTreeDto,
 };
 
 #[derive(Serialize)]
@@ -272,10 +281,194 @@ fn import_markdown_page(
     import_markdown_page_record(&conn, input)
 }
 
+#[tauri::command]
+fn get_app_settings(db_state: State<'_, DbState>) -> Result<AppSettingsDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    get_app_settings_record(&conn)
+}
+
+#[tauri::command]
+fn update_app_settings(
+    settings: AppSettingsDto,
+    db_state: State<'_, DbState>,
+) -> Result<AppSettingsDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    update_app_settings_record(&conn, settings)
+}
+
+#[tauri::command]
+fn get_backlinks(
+    block_id: String,
+    db_state: State<'_, DbState>,
+) -> Result<Vec<BacklinkDto>, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    get_backlinks_record(&conn, &block_id)
+}
+
+#[tauri::command]
+fn list_all_tasks(
+    space_id: String,
+    db_state: State<'_, DbState>,
+) -> Result<Vec<TaskItemDto>, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    list_all_tasks_record(&conn, &space_id)
+}
+
+#[tauri::command]
+fn list_all_tags(
+    space_id: String,
+    db_state: State<'_, DbState>,
+) -> Result<Vec<TagSummaryDto>, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    list_all_tags_record(&conn, &space_id)
+}
+
+#[tauri::command]
+fn list_templates(
+    space_id: Option<String>,
+    db_state: State<'_, DbState>,
+) -> Result<Vec<TemplateDto>, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    list_templates_record(&conn, space_id)
+}
+
+#[tauri::command]
+fn create_template(
+    payload: CreateTemplateRequest,
+    db_state: State<'_, DbState>,
+) -> Result<TemplateDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    create_template_record(&conn, payload)
+}
+
+#[tauri::command]
+fn delete_template(id: String, db_state: State<'_, DbState>) -> Result<(), String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    delete_template_record(&conn, &id)
+}
+
+#[tauri::command]
+fn create_page_from_template(
+    template_id: String,
+    space_id: String,
+    folder_id: Option<String>,
+    title: Option<String>,
+    db_state: State<'_, DbState>,
+) -> Result<BlockRecordDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    create_page_from_template_record(&conn, &template_id, &space_id, folder_id, title)
+}
+
+#[tauri::command]
+fn save_local_asset(
+    space_id: String,
+    filename: String,
+    mime_type: String,
+    base64_data: String,
+    db_state: State<'_, DbState>,
+) -> Result<AssetDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    save_local_asset_record(
+        &conn,
+        &db_state.assets_dir,
+        &space_id,
+        &filename,
+        &mime_type,
+        &base64_data,
+    )
+}
+
+#[tauri::command]
+fn read_local_asset(
+    asset_id: String,
+    db_state: State<'_, DbState>,
+) -> Result<AssetDataDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    read_local_asset_record(&conn, &db_state.assets_dir, &asset_id)
+}
+
+#[tauri::command]
+fn export_page_html(
+    page_id: String,
+    db_state: State<'_, DbState>,
+) -> Result<ExportPayloadDto, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    export_page_html_record(&conn, &page_id)
+}
+
+#[tauri::command]
+fn export_page_textbundle(
+    page_id: String,
+    target_dir: String,
+    db_state: State<'_, DbState>,
+) -> Result<String, String> {
+    let conn = db_state
+        .conn
+        .lock()
+        .map_err(|_| "Failed to acquire SQLite mutex lock".to_string())?;
+    export_page_textbundle_record(&conn, &db_state.assets_dir, &page_id, &target_dir)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("vault", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(vault::resource(&app, request.uri())));
+        })
         .invoke_handler(tauri::generate_handler![
+            vault::get_mounted_vaults,
+            vault::mount_local_vault,
+            vault::unmount_local_vault,
+            vault::get_vault_snapshot,
+            vault::get_vault_health,
+            vault::get_vault_note_detail,
+            vault::search_vault,
+            vault::update_vault_frontmatter,
+            vault::create_vault_derived_note,
+            vault::mark_package_published,
+            vault::runner::get_vault_tool_paths,
+            vault::runner::set_vault_tool_paths,
+            vault::runner::quick_capture_to_inbox,
+            vault::runner::cancel_vault_capture,
+            vault::list_external_editors,
+            vault::open_vault_path_external,
             get_runtime_info,
             get_agent_server_status,
             update_agent_auth_config,
@@ -295,9 +488,29 @@ pub fn run() {
             move_page_to_folder,
             empty_trash,
             export_page_markdown,
-            import_markdown_page
+            import_markdown_page,
+            get_app_settings,
+            update_app_settings,
+            get_backlinks,
+            list_all_tasks,
+            list_all_tags,
+            list_templates,
+            create_template,
+            delete_template,
+            create_page_from_template,
+            save_local_asset,
+            read_local_asset,
+            export_page_html,
+            export_page_textbundle
         ])
         .setup(|app| {
+            let app_menu = menu::build_app_menu(app.handle())
+                .expect("Failed to build native XT Craft application menu");
+            app.set_menu(app_menu)
+                .expect("Failed to attach native XT Craft application menu");
+            app.on_menu_event(|app_handle, event| {
+                menu::handle_menu_event(app_handle, event);
+            });
             let app_data_dir = app
                 .path()
                 .app_data_dir()
@@ -372,6 +585,9 @@ pub fn run() {
                 });
             }
 
+            let vault = vault::VaultState::new(app_data_dir.join("vaults_config.json"));
+            app.manage(vault.clone());
+            vault.start(app.handle().clone());
             app.manage(db_state);
             app.manage(agent_server_state);
 

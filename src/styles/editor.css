@@ -486,3 +486,50 @@ html.craft-is-dragging-block * {
   border-radius: 10px;
   transition: box-shadow 0.35s ease, background-color 0.35s ease;
 }
+
+/* ============================================================================
+   Block Spacing Modes: Classic (Compact) vs Dynamic (Airy)
+   ============================================================================ */
+
+[data-block-spacing="classic"] .craft-prosemirror > p {
+  margin: 0.34em 0;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror > p {
+  margin: 0.72em 0;
+  line-height: 1.8;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror > h1,
+[data-block-spacing="dynamic"] .craft-prosemirror p[data-craft-hierarchy="title"] {
+  margin: 1.55em 0 0.5em;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror > h2,
+[data-block-spacing="dynamic"] .craft-prosemirror p[data-craft-hierarchy="subtitle"] {
+  margin: 1.3em 0 0.44em;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror > h3,
+[data-block-spacing="dynamic"] .craft-prosemirror p[data-craft-hierarchy="heading"] {
+  margin: 1.08em 0 0.36em;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror ul.craft-bullet-list,
+[data-block-spacing="dynamic"] .craft-prosemirror ol.craft-ordered-list,
+[data-block-spacing="dynamic"] .craft-prosemirror ul.craft-task-list {
+  margin: 0.82em 0;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror ul.craft-bullet-list li,
+[data-block-spacing="dynamic"] .craft-prosemirror ol.craft-ordered-list li {
+  margin: 0.36em 0;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror blockquote.craft-blockquote {
+  margin: 1.1em 0;
+}
+
+[data-block-spacing="dynamic"] .craft-prosemirror hr.craft-divider {
+  margin: 2.1em 0;
+}

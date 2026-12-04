@@ -1,0 +1,28 @@
+{
+  "hasHeaderRow": true,
+  "hasHeaderColumn": true,
+  "alternatingRows": true,
+  "colWidths": [180, 120, 120],
+  "rows": [
+    [
+      { "text": "Item", "align": "left", "format": "text" },
+      { "text": "Q1", "align": "right", "format": "number" },
+      { "text": "Q2", "align": "right", "format": "number" }
+    ],
+    [
+      { "text": "Licenses", "align": "left", "format": "text" },
+      { "text": "120", "align": "right", "format": "currency" },
+      { "text": "150", "align": "right", "format": "currency" }
+    ],
+    [
+      { "text": "Compute", "align": "left", "format": "text" },
+      { "text": "80", "align": "right", "format": "currency" },
+      { "text": "90", "align": "right", "format": "currency" }
+    ],
+    [
+      { "text": "Total", "align": "left", "format": "text" },
+      { "text": "=SUM(B2:B3)", "align": "right", "format": "currency", "formula": "=SUM(B2:B3)" },
+      { "text": "=AVERAGE(C2:C3)", "align": "right", "format": "currency", "formula": "=AVERAGE(C2:C3)" }
+    ]
+  ]
+}

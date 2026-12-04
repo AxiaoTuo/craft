@@ -70,6 +70,8 @@ function isSelectableItem(item: CraftContextMenuItem): item is ActionMenuItem {
 export function CraftContextMenuHost() {
   const menuState = useContextMenuState();
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const activeItemIdRef = useRef<string | null>(null);
+  const openedAtRef = useRef<number>(0);
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [measured, setMeasured] = useState<{
     openId: number;
@@ -97,10 +99,13 @@ export function CraftContextMenuHost() {
   // Reset highlighted index and run exact pre-paint viewport clamping whenever menu opens
   useLayoutEffect(() => {
     if (!menuState.isOpen) {
+      activeItemIdRef.current = null;
       setActiveItemId(null);
       return;
     }
 
+    openedAtRef.current = Date.now();
+    activeItemIdRef.current = null;
     setActiveItemId(null);
     const el = menuRef.current;
     if (!el) return;
@@ -132,8 +137,9 @@ export function CraftContextMenuHost() {
 
       if (selectableItems.length === 0) return;
 
-      const currentIdx = activeItemId
-        ? selectableItems.findIndex((item) => item.id === activeItemId)
+      const currentId = activeItemIdRef.current;
+      const currentIdx = currentId
+        ? selectableItems.findIndex((item) => item.id === currentId)
         : -1;
 
       if (event.key === "ArrowDown") {
@@ -141,7 +147,9 @@ export function CraftContextMenuHost() {
         event.stopPropagation();
         const nextIdx =
           currentIdx < 0 ? 0 : (currentIdx + 1) % selectableItems.length;
-        setActiveItemId(selectableItems[nextIdx]?.id ?? null);
+        const nextId = selectableItems[nextIdx]?.id ?? null;
+        activeItemIdRef.current = nextId;
+        setActiveItemId(nextId);
         return;
       }
 
@@ -150,23 +158,27 @@ export function CraftContextMenuHost() {
         event.stopPropagation();
         const nextIdx =
           currentIdx <= 0 ? selectableItems.length - 1 : currentIdx - 1;
-        setActiveItemId(selectableItems[nextIdx]?.id ?? null);
+        const nextId = selectableItems[nextIdx]?.id ?? null;
+        activeItemIdRef.current = nextId;
+        setActiveItemId(nextId);
         return;
       }
 
       if (event.key === "Home") {
         event.preventDefault();
         event.stopPropagation();
-        setActiveItemId(selectableItems[0]?.id ?? null);
+        const nextId = selectableItems[0]?.id ?? null;
+        activeItemIdRef.current = nextId;
+        setActiveItemId(nextId);
         return;
       }
 
       if (event.key === "End") {
         event.preventDefault();
         event.stopPropagation();
-        setActiveItemId(
-          selectableItems[selectableItems.length - 1]?.id ?? null
-        );
+        const nextId = selectableItems[selectableItems.length - 1]?.id ?? null;
+        activeItemIdRef.current = nextId;
+        setActiveItemId(nextId);
         return;
       }
 
@@ -191,8 +203,19 @@ export function CraftContextMenuHost() {
     };
 
     const handleScroll = (event: Event) => {
+      if (Date.now() - openedAtRef.current < 120) {
+        return;
+      }
       const target = event.target as Node | null;
-      if (menuRef.current && target && menuRef.current.contains(target)) {
+      if (
+        !target ||
+        target === document ||
+        target === document.documentElement ||
+        target === document.body
+      ) {
+        return;
+      }
+      if (menuRef.current && menuRef.current.contains(target)) {
         return;
       }
       closeCraftContextMenu();
@@ -215,7 +238,7 @@ export function CraftContextMenuHost() {
       window.removeEventListener("resize", handleDismiss);
       window.removeEventListener("blur", handleDismiss);
     };
-  }, [activeItemId, executeItem, menuState.isOpen, selectableItems]);
+  }, [executeItem, menuState.isOpen, selectableItems]);
 
   if (typeof document === "undefined") {
     return null;
@@ -230,20 +253,19 @@ export function CraftContextMenuHost() {
       {menuState.isOpen && menuState.items.length > 0 && (
         <motion.div
           ref={menuRef}
-          key={`craft-context-menu-${menuState.openId}`}
+          key="craft-context-menu"
           role="menu"
           aria-label="快捷操作菜单"
           aria-orientation="vertical"
           initial={{
             opacity: 0,
-            scale: 0.94,
-            y: position.flippedY ? 4 : -4,
+            pointerEvents: "auto",
           }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
+          animate={{ opacity: 1, pointerEvents: "auto" }}
           exit={{
             opacity: 0,
-            scale: 0.96,
-            transition: { duration: 0.1 },
+            pointerEvents: "none",
+            transition: { duration: 0.05 },
           }}
           transition={CRAFT_SNAPPY_SPRING}
           onMouseDown={(e) => {
@@ -301,11 +323,16 @@ export function CraftContextMenuHost() {
                 disabled={item.disabled}
                 onMouseEnter={() => {
                   if (!item.disabled) {
+                    activeItemIdRef.current = item.id;
                     setActiveItemId(item.id);
                   }
                 }}
                 onMouseLeave={() => {
-                  setActiveItemId((prev) => (prev === item.id ? null : prev));
+                  setActiveItemId((prev) => {
+                    const next = prev === item.id ? null : prev;
+                    activeItemIdRef.current = next;
+                    return next;
+                  });
                 }}
                 onClick={(e) => {
                   e.preventDefault();

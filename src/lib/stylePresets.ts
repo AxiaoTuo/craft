@@ -1,8 +1,13 @@
 import type {
+  AppSettingsDto,
   BlockColorId,
+  BlockSpacingStyle,
   CardCoverTheme,
+  CardLayoutStyle,
+  DividerLineWeight,
   FontFamilyStyle,
   PageBackdropId,
+  PageStyleConfig,
   TextHierarchy,
   ThemeMode,
 } from "@/types/block";
@@ -118,6 +123,7 @@ export const FONT_FAMILY_OPTIONS: Array<{
   { id: "sans", label: "Sans", sublabel: "现代系统", cssClass: "font-craft-sans" },
   { id: "serif", label: "Serif", sublabel: "人文衬线", cssClass: "font-craft-serif" },
   { id: "mono", label: "Mono", sublabel: "等宽极客", cssClass: "font-craft-mono" },
+  { id: "rounded", label: "Rounded", sublabel: "温润圆体", cssClass: "font-craft-rounded" },
 ];
 
 export const TEXT_HIERARCHY_OPTIONS: Array<{
@@ -335,3 +341,352 @@ export const CARD_COVER_THEMES: Record<CardCoverTheme, CardCoverThemePreset> = {
     accentDot: "#64748B",
   },
 };
+
+export const LINE_WEIGHT_OPTIONS: Array<{
+  id: DividerLineWeight;
+  label: string;
+  shortcut: string;
+  thicknessPx: number;
+  opacity: number;
+}> = [
+  { id: "extralight", label: "极细线", shortcut: "..-", thicknessPx: 1, opacity: 0.25 },
+  { id: "light", label: "轻细线", shortcut: ".--", thicknessPx: 1, opacity: 0.55 },
+  { id: "regular", label: "标准线", shortcut: "---", thicknessPx: 1.5, opacity: 0.85 },
+  { id: "strong", label: "粗分割线", shortcut: "=--", thicknessPx: 3, opacity: 1 },
+];
+
+export const CARD_LAYOUT_OPTIONS: Array<{
+  id: CardLayoutStyle;
+  label: string;
+  description: string;
+}> = [
+  { id: "wide", label: "宽幅", description: "顶部横幅封面" },
+  { id: "large", label: "大图", description: "沉浸式封面预览" },
+  { id: "small-right", label: "右图", description: "右侧缩略图卡片" },
+  { id: "mini-right", label: "迷你", description: "紧凑单行摘要卡" },
+  { id: "subtle", label: "极简", description: "纯白轻量链接卡" },
+];
+
+export const CARD_QUICK_ICONS = ["🗂️", "✨", "🧭", "🌿", "📐", "🧠", "🚀", "📌"] as const;
+
+export const BLOCK_SPACING_OPTIONS: Array<{
+  id: BlockSpacingStyle;
+  label: string;
+  description: string;
+}> = [
+  { id: "classic", label: "Classic · 经典", description: "紧凑高效的段落节奏" },
+  { id: "dynamic", label: "Dynamic · 舒展", description: "更宽裕的呼吸留白" },
+];
+
+export interface CraftThemePreset {
+  id: string;
+  name: string;
+  category: "极简" | "人文" | "杂志" | "专注";
+  swatch: string;
+  accentDot: string;
+  pageStyle: PageStyleConfig;
+}
+
+export const CRAFT_THEME_PRESETS: CraftThemePreset[] = [
+  {
+    id: "craft-pure-studio",
+    name: "Pure Studio",
+    category: "极简",
+    swatch: "linear-gradient(135deg, #FFFFFF 0%, #EDF3FF 100%)",
+    accentDot: "#0087FF",
+    pageStyle: { fontFamily: "sans", backdrop: "default", pageWidth: "standard", blockSpacing: "classic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-clean-canvas",
+    name: "Clean Canvas",
+    category: "极简",
+    swatch: "linear-gradient(135deg, #F8FAFC 0%, #E2E8F0 100%)",
+    accentDot: "#334155",
+    pageStyle: { fontFamily: "sans", backdrop: "default", pageWidth: "wide", blockSpacing: "classic", showCoverBand: false, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-swiss-grid",
+    name: "Swiss Grid",
+    category: "极简",
+    swatch: "linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)",
+    accentDot: "#2563EB",
+    pageStyle: { fontFamily: "sans", backdrop: "slate", pageWidth: "wide", blockSpacing: "dynamic", showCoverBand: false, showSubtitleMeta: false },
+  },
+  {
+    id: "craft-friendly-rounded",
+    name: "Soft Rounded",
+    category: "极简",
+    swatch: "linear-gradient(135deg, #F5F3FF 0%, #EDE9FE 100%)",
+    accentDot: "#8B5CF6",
+    pageStyle: { fontFamily: "rounded", backdrop: "default", pageWidth: "standard", blockSpacing: "dynamic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-kyoto-paper",
+    name: "Kyoto Paper",
+    category: "人文",
+    swatch: "linear-gradient(135deg, #FBF7EA 0%, #F3E4C2 100%)",
+    accentDot: "#B45309",
+    pageStyle: { fontFamily: "serif", backdrop: "paper", pageWidth: "standard", blockSpacing: "dynamic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-literary-essay",
+    name: "Literary Essay",
+    category: "人文",
+    swatch: "linear-gradient(135deg, #FAF6F4 0%, #EEDBD3 100%)",
+    accentDot: "#9A3412",
+    pageStyle: { fontFamily: "serif", backdrop: "morning", pageWidth: "standard", blockSpacing: "dynamic", showCoverBand: false, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-botanical-journal",
+    name: "Botanical",
+    category: "人文",
+    swatch: "linear-gradient(135deg, #F4F7F2 0%, #D3E6D6 100%)",
+    accentDot: "#10B981",
+    pageStyle: { fontFamily: "serif", backdrop: "sage", pageWidth: "standard", blockSpacing: "classic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-morning-dew",
+    name: "Morning Dew",
+    category: "人文",
+    swatch: "linear-gradient(135deg, #E4ECEF 0%, #EFE2DD 100%)",
+    accentDot: "#0EA5E9",
+    pageStyle: { fontFamily: "rounded", backdrop: "morning", pageWidth: "standard", blockSpacing: "dynamic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-editorial-wide",
+    name: "Editorial Wide",
+    category: "杂志",
+    swatch: "linear-gradient(135deg, #FFF7ED 0%, #FED7AA 100%)",
+    accentDot: "#EA580C",
+    pageStyle: { fontFamily: "serif", backdrop: "paper", pageWidth: "wide", blockSpacing: "dynamic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-rose-atelier",
+    name: "Rose Atelier",
+    category: "杂志",
+    swatch: "linear-gradient(135deg, #FAF3F1 0%, #F5D0D8 100%)",
+    accentDot: "#F43F5E",
+    pageStyle: { fontFamily: "rounded", backdrop: "rose", pageWidth: "wide", blockSpacing: "dynamic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-arctic-report",
+    name: "Arctic Brief",
+    category: "杂志",
+    swatch: "linear-gradient(135deg, #F6FAFD 0%, #CBE0F8 100%)",
+    accentDot: "#0284C7",
+    pageStyle: { fontFamily: "sans", backdrop: "slate", pageWidth: "wide", blockSpacing: "classic", showCoverBand: true, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-nordic-blush",
+    name: "Nordic Blush",
+    category: "杂志",
+    swatch: "linear-gradient(135deg, #FDF2F8 0%, #FBCFE8 100%)",
+    accentDot: "#EC4899",
+    pageStyle: { fontFamily: "serif", backdrop: "rose", pageWidth: "standard", blockSpacing: "classic", showCoverBand: false, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-terminal-spec",
+    name: "Terminal Spec",
+    category: "专注",
+    swatch: "linear-gradient(135deg, #F1F5F9 0%, #CBD5E1 100%)",
+    accentDot: "#475569",
+    pageStyle: { fontFamily: "mono", backdrop: "slate", pageWidth: "wide", blockSpacing: "classic", showCoverBand: false, showSubtitleMeta: true },
+  },
+  {
+    id: "craft-blueprint-mono",
+    name: "Blueprint",
+    category: "专注",
+    swatch: "linear-gradient(135deg, #ECFEFF 0%, #CFFAFE 100%)",
+    accentDot: "#0891B2",
+    pageStyle: { fontFamily: "mono", backdrop: "default", pageWidth: "wide", blockSpacing: "classic", showCoverBand: true, showSubtitleMeta: false },
+  },
+  {
+    id: "craft-forest-focus",
+    name: "Forest Focus",
+    category: "专注",
+    swatch: "linear-gradient(135deg, #ECFDF5 0%, #A7F3D0 100%)",
+    accentDot: "#059669",
+    pageStyle: { fontFamily: "rounded", backdrop: "sage", pageWidth: "standard", blockSpacing: "classic", showCoverBand: false, showSubtitleMeta: false },
+  },
+  {
+    id: "craft-zen-draft",
+    name: "Zen Draft",
+    category: "专注",
+    swatch: "linear-gradient(135deg, #FEFCE8 0%, #FEF08A 100%)",
+    accentDot: "#CA8A04",
+    pageStyle: { fontFamily: "mono", backdrop: "paper", pageWidth: "standard", blockSpacing: "dynamic", showCoverBand: false, showSubtitleMeta: true },
+  },
+];
+
+export interface CustomStylePreset {
+  id: string;
+  name: string;
+  pageStyle: PageStyleConfig;
+  createdAt: number;
+}
+
+const CUSTOM_STYLE_PRESETS_KEY = "xt-craft:custom-theme-styles:v1";
+
+function getSafeStyleStorage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadCustomStylePresets(): CustomStylePreset[] {
+  const storage = getSafeStyleStorage();
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(CUSTOM_STYLE_PRESETS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CustomStylePreset =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as CustomStylePreset).id === "string" &&
+        typeof (item as CustomStylePreset).name === "string" &&
+        Boolean((item as CustomStylePreset).pageStyle)
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomStylePreset(
+  name: string,
+  pageStyle: PageStyleConfig
+): CustomStylePreset[] {
+  const cleanName = name.trim() || "自定义样式";
+  const existing = loadCustomStylePresets();
+  const next: CustomStylePreset[] = [
+    {
+      id: `custom-style-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cleanName,
+      pageStyle: { ...pageStyle },
+      createdAt: Date.now(),
+    },
+    ...existing,
+  ].slice(0, 12);
+  const storage = getSafeStyleStorage();
+  if (storage) {
+    try {
+      storage.setItem(CUSTOM_STYLE_PRESETS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function deleteCustomStylePreset(id: string): CustomStylePreset[] {
+  const existing = loadCustomStylePresets();
+  const next = existing.filter((item) => item.id !== id);
+  const storage = getSafeStyleStorage();
+  if (storage) {
+    try {
+      storage.setItem(CUSTOM_STYLE_PRESETS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export const ACCENT_COLOR_PALETTE: Array<{
+  id: string;
+  label: string;
+  hex: string;
+}> = [
+  { id: "craft-blue", label: "Craft 晴空蓝", hex: "#0087FF" },
+  { id: "indigo", label: "深海靛", hex: "#5856D6" },
+  { id: "violet", label: "暮光紫", hex: "#8B5CF6" },
+  { id: "pink", label: "霓虹粉", hex: "#EC4899" },
+  { id: "rose", label: "珊瑚红", hex: "#F43F5E" },
+  { id: "amber", label: "琥珀金", hex: "#F59E0B" },
+  { id: "emerald", label: "翡翠绿", hex: "#10B981" },
+  { id: "cyan", label: "冰川青", hex: "#0EA5E9" },
+];
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
+  const clean = hex.trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    const r = Number.parseInt((clean[0] ?? "0") + (clean[0] ?? "0"), 16);
+    const g = Number.parseInt((clean[1] ?? "0") + (clean[1] ?? "0"), 16);
+    const b = Number.parseInt((clean[2] ?? "0") + (clean[2] ?? "0"), 16);
+    return { r, g, b };
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    return { r, g, b };
+  }
+  return null;
+}
+
+function mixChannel(c: number, target: number, ratio: number): number {
+  return Math.max(0, Math.min(255, Math.round(c + (target - c) * ratio)));
+}
+
+export function computeAccentColorVars(
+  accentColor: string,
+  theme: ThemeMode = "light"
+): {
+  accent: string;
+  accentHover: string;
+  accentSoft: string;
+  accentBorder: string;
+} {
+  const normalized = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(
+    accentColor.trim()
+  )
+    ? accentColor.trim()
+    : "#0087FF";
+  const rgb = parseHexRgb(normalized) ?? { r: 0, g: 135, b: 255 };
+  const hoverRgb =
+    theme === "dark"
+      ? {
+          r: mixChannel(rgb.r, 255, 0.18),
+          g: mixChannel(rgb.g, 255, 0.18),
+          b: mixChannel(rgb.b, 255, 0.18),
+        }
+      : {
+          r: mixChannel(rgb.r, 0, 0.14),
+          g: mixChannel(rgb.g, 0, 0.14),
+          b: mixChannel(rgb.b, 0, 0.14),
+        };
+  const softAlpha = theme === "dark" ? 0.15 : 0.11;
+  const borderAlpha = theme === "dark" ? 0.34 : 0.28;
+  return {
+    accent: normalized,
+    accentHover: `rgb(${hoverRgb.r}, ${hoverRgb.g}, ${hoverRgb.b})`,
+    accentSoft: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${softAlpha})`,
+    accentBorder: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${borderAlpha})`,
+  };
+}
+
+export function applyAppSettingsToDocument(
+  appSettings: AppSettingsDto,
+  resolvedTheme: ThemeMode = "light"
+): void {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  const root = document.documentElement;
+  const vars = computeAccentColorVars(appSettings.accentColor, resolvedTheme);
+  root.style.setProperty("--craft-accent", vars.accent);
+  root.style.setProperty("--craft-accent-hover", vars.accentHover);
+  root.style.setProperty("--craft-accent-soft", vars.accentSoft);
+  root.style.setProperty("--craft-accent-border", vars.accentBorder);
+  root.setAttribute(
+    "data-shortcut-hints",
+    appSettings.showShortcutHints ? "true" : "false"
+  );
+  root.setAttribute(
+    "data-block-spacing-default",
+    appSettings.blockSpacing === "dynamic" ? "dynamic" : "classic"
+  );
+}

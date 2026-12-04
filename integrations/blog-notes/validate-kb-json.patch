@@ -1,0 +1,178 @@
+--- a/90_System/scripts/validate_kb.py
++++ b/90_System/scripts/validate_kb.py
+@@ -16,6 +16,7 @@
+ from dataclasses import dataclass, field
+ from datetime import date
+ from pathlib import Path
++import json
+ import re
+ import sys
+ 
+@@ -382,9 +383,19 @@
+     return "\n".join(lines).rstrip() + "\n"
+ 
+ 
+-def validate_vault(root: Path, check_only: bool = False) -> tuple[list[str], list[str]]:
++def validate_vault(
++    root: Path, check_only: bool = False, *, report: dict | None = None
++) -> tuple[list[str], list[str]]:
+     errors: list[str] = []
+     warnings: list[str] = []
++
++    issues: list[dict] = []
++
++    def add_issue(target: list[str], path: str | None, raw: str) -> None:
++        target.append(raw)
++        code, message = raw[1:].split("] ", 1)
++        issues.append({"severity": "error" if target is errors else "warning",
++                       "code": code, "path": path, "message": message})
+ 
+     all_files: list[str] = []
+     notes: dict[str, NoteInfo] = {}
+@@ -401,7 +412,7 @@
+ 
+         if path.is_dir():
+             if not is_allowed_directory(rel_posix):
+-                errors.append(f"[DIR] Unlisted directory outside whitelist: {rel_posix}/")
++                add_issue(errors, rel_posix, f"[DIR] Unlisted directory outside whitelist: {rel_posix}/")
+             continue
+ 
+         if path.name == ".gitkeep":
+@@ -419,7 +430,7 @@
+             continue
+ 
+         if not is_allowed_note_location(rel_posix):
+-            errors.append(f"[PATH] Markdown note placed in disallowed container path: {rel_posix}")
++            add_issue(errors, rel_posix, f"[PATH] Markdown note placed in disallowed container path: {rel_posix}")
+             continue
+ 
+         text = path.read_text(encoding="utf-8")
+@@ -467,9 +478,7 @@
+ 
+     for stem, paths in sorted(unique_stems.items()):
+         if len(paths) > 1:
+-            errors.append(
+-                f"[NAME] Duplicate note basename '{stem}' breaks shortest-name [[wikilinks]]: {', '.join(paths)}"
+-            )
++            add_issue(errors, None, f"[NAME] Duplicate note basename '{stem}' breaks shortest-name [[wikilinks]]: {', '.join(paths)}")
+ 
+     # 4. Per-note filename, frontmatter, and wikilink checks
+     for rel_posix, note in sorted(notes.items()):
+@@ -479,19 +488,19 @@
+ 
+         # 4a. Filename date-prefix check
+         if parent in DATE_PREFIX_NOTE_DIRS and not RE_DATE_PREFIX.match(fname):
+-            errors.append(f"[NAME] Missing YYYY-MM-DD- prefix in time-bound zone: {rel_posix}")
++            add_issue(errors, rel_posix, f"[NAME] Missing YYYY-MM-DD- prefix in time-bound zone: {rel_posix}")
+         elif is_inbox and not RE_DATE_PREFIX.match(fname):
+-            warnings.append(f"[NAME] Inbox note missing YYYY-MM-DD- prefix: {rel_posix}")
++            add_issue(warnings, rel_posix, f"[NAME] Inbox note missing YYYY-MM-DD- prefix: {rel_posix}")
+ 
+         # 4b. Frontmatter check
+         if note.parse_error:
+             msg = f"[YAML] {rel_posix}: {note.parse_error}"
+-            (warnings if is_inbox else errors).append(msg)
++            add_issue(warnings if is_inbox else errors, rel_posix, msg)
+         elif not note.has_frontmatter:
+             if is_inbox:
+-                warnings.append(f"[YAML] Inbox note has no frontmatter yet: {rel_posix}")
++                add_issue(warnings, rel_posix, f"[YAML] Inbox note has no frontmatter yet: {rel_posix}")
+             else:
+-                errors.append(f"[YAML] Missing frontmatter in formal note: {rel_posix}")
++                add_issue(errors, rel_posix, f"[YAML] Missing frontmatter in formal note: {rel_posix}")
+         else:
+             fm = note.frontmatter
+             expected_type = expected_type_for_path(rel_posix)
+@@ -499,39 +508,35 @@
+             if is_inbox:
+                 missing = [k for k in REQUIRED_FIELDS if not fm.get(k)]
+                 if missing:
+-                    warnings.append(
+-                        f"[YAML] Inbox note missing optional-for-inbox fields ({', '.join(missing)}): {rel_posix}"
+-                    )
++                    add_issue(warnings, rel_posix, f"[YAML] Inbox note missing optional-for-inbox fields ({', '.join(missing)}): {rel_posix}")
+                 if fm.get("type") and fm["type"] not in VALID_TYPES:
+-                    errors.append(f"[YAML] Invalid type '{fm['type']}' in {rel_posix}")
++                    add_issue(errors, rel_posix, f"[YAML] Invalid type '{fm['type']}' in {rel_posix}")
+                 if fm.get("status") and fm["status"] not in VALID_STATUSES:
+-                    errors.append(f"[YAML] Invalid status '{fm['status']}' in {rel_posix}")
++                    add_issue(errors, rel_posix, f"[YAML] Invalid status '{fm['status']}' in {rel_posix}")
+             else:
+                 for req in REQUIRED_FIELDS:
+                     val = fm.get(req)
+                     if req == "tags":
+                         if not isinstance(val, list) or len(val) == 0:
+-                            errors.append(f"[YAML] Missing or empty required list 'tags' in {rel_posix}")
++                            add_issue(errors, rel_posix, f"[YAML] Missing or empty required list 'tags' in {rel_posix}")
+                     elif not isinstance(val, str) or not val.strip():
+-                        errors.append(f"[YAML] Missing or empty required field '{req}' in {rel_posix}")
++                        add_issue(errors, rel_posix, f"[YAML] Missing or empty required field '{req}' in {rel_posix}")
+ 
+                 ntype = fm.get("type")
+                 if isinstance(ntype, str) and ntype:
+                     if ntype not in VALID_TYPES:
+-                        errors.append(f"[YAML] Invalid type '{ntype}' in {rel_posix}")
++                        add_issue(errors, rel_posix, f"[YAML] Invalid type '{ntype}' in {rel_posix}")
+                     elif expected_type and expected_type != "*" and ntype != expected_type:
+-                        errors.append(
+-                            f"[YAML] Type mismatch in {rel_posix}: got '{ntype}', expected '{expected_type}' for '{parent}'"
+-                        )
++                        add_issue(errors, rel_posix, f"[YAML] Type mismatch in {rel_posix}: got '{ntype}', expected '{expected_type}' for '{parent}'")
+ 
+                 status = fm.get("status")
+                 if isinstance(status, str) and status and status not in VALID_STATUSES:
+-                    errors.append(f"[YAML] Invalid status '{status}' in {rel_posix}")
++                    add_issue(errors, rel_posix, f"[YAML] Invalid status '{status}' in {rel_posix}")
+ 
+                 for dkey in ("created", "updated"):
+                     dval = fm.get(dkey)
+                     if isinstance(dval, str) and dval and not is_valid_date(dval):
+-                        errors.append(f"[YAML] Invalid {dkey} date '{dval}' (expected YYYY-MM-DD) in {rel_posix}")
++                        add_issue(errors, rel_posix, f"[YAML] Invalid {dkey} date '{dval}' (expected YYYY-MM-DD) in {rel_posix}")
+ 
+         # 4c. Wikilink resolution check
+         for raw_link in note.raw_links:
+@@ -554,7 +559,7 @@
+ 
+             if resolved is None:
+                 msg = f"[LINK] Broken wikilink '[[{raw_link}]]' in {rel_posix}"
+-                (warnings if is_inbox else errors).append(msg)
++                add_issue(warnings if is_inbox else errors, rel_posix, msg)
+             else:
+                 note.resolved_targets.add(resolved)
+ 
+@@ -570,10 +575,14 @@
+             links_to_moc = any(t in moc_paths for t in note.resolved_targets)
+             linked_from_moc = rel_posix in moc_linked_targets
+             if not (links_to_moc or linked_from_moc):
+-                errors.append(
+-                    f"[ORPHAN] Knowledge note has no MOC connection (link to or from 20_Knowledge/moc/): {rel_posix}"
+-                )
+-
++                add_issue(errors, rel_posix, f"[ORPHAN] Knowledge note has no MOC connection (link to or from 20_Knowledge/moc/): {rel_posix}")
++
++    if report is not None:
++        report.update(
++            schemaVersion=1, mode="check-only" if check_only else "validate+catalog",
++            ok=not errors, counts={"notes": len(notes), "errors": len(errors), "warnings": len(warnings)},
++            issues=issues, links={p: sorted(n.resolved_targets) for p, n in notes.items()},
++        )
+     return errors, warnings
+ 
+ 
+@@ -590,9 +599,14 @@
+         default=Path(__file__).resolve().parents[2],
+         help="Path to vault root (defaults to repository root).",
+     )
++    parser.add_argument("--json", action="store_true", help="Emit a single JSON object.")
+     args = parser.parse_args()
+ 
+-    errors, warnings = validate_vault(args.root, check_only=args.check)
++    report = {} if args.json else None
++    errors, warnings = validate_vault(args.root, check_only=args.check, report=report)
++    if report is not None:
++        print(json.dumps(report, ensure_ascii=False))
++        return 1 if errors else 0
+ 
+     for w in warnings:
+         print(f"[WARN]  {w}")

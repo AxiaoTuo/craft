@@ -3,25 +3,194 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
   BrainCircuit,
+  Compass,
   CornerDownLeft,
   Database,
+  FilePlus2,
   FileText,
+  Folder,
   Layers,
   Search,
   Sparkles,
   TextSearch,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  formatIsoDate,
+  openOrCreateDailyNoteForDate,
+} from "@/components/canvas/CalendarView";
 import { runLocalHybridSearch } from "@/lib/localVector";
 import { CRAFT_SNAPPY_SPRING, CRAFT_SPRING } from "@/lib/motion";
 import { invokeSemanticSearchBlocks, isTauriRuntime } from "@/lib/tauri";
 import { useAppStore } from "@/store/useAppStore";
 import type {
   BlockType,
+  FolderNode,
   SearchMatchSource,
   SearchMode,
+  SemanticSearchHitItem,
   SemanticSearchResult,
+  SidebarSection,
 } from "@/types/block";
+
+export type QuickOpenMode = "quick-open" | "search";
+
+export interface QuickJumpViewItem {
+  kind: "view";
+  id: string;
+  section: SidebarSection;
+  label: string;
+  subtitle: string;
+  icon: string;
+  keywords: string[];
+}
+
+export interface QuickJumpFolderItem {
+  kind: "folder";
+  id: string;
+  folderId: string;
+  spaceId: string;
+  label: string;
+  subtitle: string;
+  icon: string;
+}
+
+export type QuickOpenActionItem =
+  | QuickJumpViewItem
+  | QuickJumpFolderItem
+  | { kind: "hit"; id: string; hit: SemanticSearchHitItem }
+  | { kind: "create"; id: string; title: string; label: string };
+
+export const QUICK_JUMP_VIEWS: readonly QuickJumpViewItem[] = [
+  {
+    kind: "view",
+    id: "view-all",
+    section: "all",
+    label: "All Docs",
+    subtitle: "查看当前空间全部文档卡片墙",
+    icon: "🗂️",
+    keywords: ["all", "docs", "documents", "全部文档", "卡片墙"],
+  },
+  {
+    kind: "view",
+    id: "view-unsorted",
+    section: "unsorted",
+    label: "Unsorted",
+    subtitle: "查看未归档到文件夹的根目录页面",
+    icon: "📥",
+    keywords: ["unsorted", "inbox", "未分类", "未归档"],
+  },
+  {
+    kind: "view",
+    id: "view-daily",
+    section: "daily",
+    label: "Daily Note (Today)",
+    subtitle: "打开或创建今日每日随记 (⌥⌘N)",
+    icon: "📅",
+    keywords: ["daily", "today", "note", "今日", "日记", "随记"],
+  },
+  {
+    kind: "view",
+    id: "view-calendar",
+    section: "calendar",
+    label: "Calendar",
+    subtitle: "打开月历视图与日程任务时间轴 (⌥⌘2)",
+    icon: "🗓️",
+    keywords: ["calendar", "date", "schedule", "日历", "日程"],
+  },
+  {
+    kind: "view",
+    id: "view-tasks",
+    section: "tasks",
+    label: "Tasks",
+    subtitle: "全局待办任务聚合视图 (⌥⌘3)",
+    icon: "✅",
+    keywords: ["tasks", "todo", "inbox", "logbook", "任务", "待办"],
+  },
+  {
+    kind: "view",
+    id: "view-tags",
+    section: "tags",
+    label: "Tags",
+    subtitle: "浏览 #tag 与 #parent/child 层级标签索引 (⌥⌘4)",
+    icon: "🏷️",
+    keywords: ["tags", "hash", "标签"],
+  },
+  {
+    kind: "view",
+    id: "view-templates",
+    section: "templates",
+    label: "Templates",
+    subtitle: "打开本地模板库或管理模板 (⌥⌘5)",
+    icon: "📐",
+    keywords: ["templates", "模板"],
+  },
+];
+
+export function filterQuickJumpTargets(
+  query: string,
+  folders: FolderNode[],
+  activeSpaceId: string,
+  scopeCurrentSpace = false
+): Array<QuickJumpViewItem | QuickJumpFolderItem> {
+  const clean = query.trim().toLowerCase();
+  const visibleFolders = scopeCurrentSpace
+    ? folders.filter((f) => f.spaceId === activeSpaceId)
+    : folders;
+
+  const matchingViews = QUICK_JUMP_VIEWS.filter((v) => {
+    if (!clean) return true;
+    return (
+      v.label.toLowerCase().includes(clean) ||
+      v.subtitle.toLowerCase().includes(clean) ||
+      v.keywords.some((kw) => kw.includes(clean))
+    );
+  });
+
+  const matchingFolders: QuickJumpFolderItem[] = visibleFolders
+    .filter((f) => !clean || f.name.toLowerCase().includes(clean))
+    .slice(0, clean ? 6 : 3)
+    .map((f) => ({
+      kind: "folder",
+      id: `folder-${f.id}`,
+      folderId: f.id,
+      spaceId: f.spaceId,
+      label: f.name,
+      subtitle: "跳转到文件夹文档集合",
+      icon: "📁",
+    }));
+
+  if (!clean) {
+    return [...matchingViews, ...matchingFolders];
+  }
+  return [...matchingViews.slice(0, 4), ...matchingFolders];
+}
+
+export function buildQuickOpenCreateLabel(query: string): string | null {
+  const trimmed = query.trim();
+  if (!trimmed) return null;
+  return `新建文档「${trimmed}」`;
+}
+
+export function navigateQuickJumpView(
+  section: SidebarSection,
+  openInNewTab = false
+): void {
+  if (section === "daily") {
+    openOrCreateDailyNoteForDate(formatIsoDate(new Date()));
+    return;
+  }
+  const state = useAppStore.getState();
+  if (openInNewTab) {
+    state.openTab({
+      viewMode: "grid",
+      docId: null,
+      sidebarSection: section,
+    });
+  } else {
+    state.setActiveSidebarSection(section);
+  }
+}
 
 const HIT_BADGE_META: Record<
   BlockType,
@@ -84,6 +253,36 @@ const HIT_BADGE_META: Record<
   },
   divider: {
     label: "分割线",
+    badgeClass:
+      "bg-black/[0.04] text-[var(--text-muted)] border-[var(--border-subtle)]",
+  },
+  toggle: {
+    label: "折叠列表",
+    badgeClass:
+      "bg-indigo-500/12 text-indigo-600 border-indigo-500/25 dark:text-indigo-300",
+  },
+  table: {
+    label: "表格",
+    badgeClass:
+      "bg-cyan-500/12 text-cyan-600 border-cyan-500/25 dark:text-cyan-300",
+  },
+  equation: {
+    label: "公式块",
+    badgeClass:
+      "bg-purple-500/12 text-purple-600 border-purple-500/25 dark:text-purple-300",
+  },
+  mermaid: {
+    label: "流程图",
+    badgeClass:
+      "bg-teal-500/12 text-teal-600 border-teal-500/25 dark:text-teal-300",
+  },
+  file: {
+    label: "文件附件",
+    badgeClass:
+      "bg-orange-500/12 text-orange-600 border-orange-500/25 dark:text-orange-300",
+  },
+  pagebreak: {
+    label: "分页符",
     badgeClass:
       "bg-black/[0.04] text-[var(--text-muted)] border-[var(--border-subtle)]",
   },
@@ -203,7 +402,14 @@ export function QuickSearchModal() {
   const folders = useAppStore((s) => s.folders);
   const activeSpaceId = useAppStore((s) => s.activeSpaceId);
   const openSearchResult = useAppStore((s) => s.openSearchResult);
+  const openTab = useAppStore((s) => s.openTab);
+  const selectSidebarItem = useAppStore((s) => s.selectSidebarItem);
+  const switchSpace = useAppStore((s) => s.switchSpace);
+  const createNewDocument = useAppStore((s) => s.createNewDocument);
+  const updateDocumentMeta = useAppStore((s) => s.updateDocumentMeta);
+  const showToast = useAppStore((s) => s.showToast);
 
+  const [panelMode, setPanelMode] = useState<QuickOpenMode>("search");
   const [query, setQuery] = useState("");
   const [searchMode, setSearchMode] = useState<SearchMode>("hybrid");
   const [scopeCurrentSpace, setScopeCurrentSpace] = useState(false);
@@ -220,6 +426,22 @@ export function QuickSearchModal() {
   const activeSpace = spaces.find((s) => s.id === activeSpaceId);
   const activeModeMeta =
     SEARCH_MODES.find((m) => m.id === searchMode) ?? SEARCH_MODES[0];
+
+  useEffect(() => {
+    const onOpenQuickSearch = (e: Event) => {
+      const detail = (e as CustomEvent<{ mode?: QuickOpenMode }>).detail;
+      if (detail?.mode === "quick-open" || detail?.mode === "search") {
+        setPanelMode(detail.mode);
+      }
+      setOpen(true);
+    };
+    window.addEventListener("xtcraft:open-quick-search", onOpenQuickSearch);
+    return () =>
+      window.removeEventListener(
+        "xtcraft:open-quick-search",
+        onOpenQuickSearch
+      );
+  }, [setOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -286,12 +508,121 @@ export function QuickSearchModal() {
     spaces,
   ]);
 
+  const hits = searchResult.hits;
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+
+  const quickJumpTargets = useMemo(() => {
+    if (panelMode !== "quick-open" && !hasQuery) {
+      return [];
+    }
+    return filterQuickJumpTargets(
+      query,
+      folders,
+      activeSpaceId,
+      scopeCurrentSpace
+    );
+  }, [activeSpaceId, folders, hasQuery, panelMode, query, scopeCurrentSpace]);
+
+  const unifiedItems = useMemo<QuickOpenActionItem[]>(() => {
+    const items: QuickOpenActionItem[] = [];
+
+    if (panelMode === "quick-open") {
+      for (const hit of hits) {
+        items.push({
+          kind: "hit",
+          id: `hit-${hit.blockId}-${items.length}`,
+          hit,
+        });
+      }
+      for (const target of quickJumpTargets) {
+        items.push(target);
+      }
+    } else {
+      for (const target of quickJumpTargets) {
+        items.push(target);
+      }
+      for (const hit of hits) {
+        items.push({
+          kind: "hit",
+          id: `hit-${hit.blockId}-${items.length}`,
+          hit,
+        });
+      }
+    }
+
+    const createLabel = buildQuickOpenCreateLabel(query);
+    if (createLabel) {
+      items.push({
+        kind: "create",
+        id: "create-query-doc",
+        title: trimmedQuery,
+        label: createLabel,
+      });
+    }
+
+    return items;
+  }, [hits, panelMode, query, quickJumpTargets, trimmedQuery]);
+
+  useEffect(() => {
+    if (activeIndex >= unifiedItems.length) {
+      setActiveIndex(0);
+    }
+  }, [activeIndex, unifiedItems.length]);
+
   useEffect(() => {
     itemRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
   }, [activeIndex]);
 
-  const hits = searchResult.hits;
-  const hasQuery = query.trim().length > 0;
+  const executeItem = (
+    item: QuickOpenActionItem,
+    openInNewTab = false
+  ): void => {
+    if (item.kind === "hit") {
+      if (openInNewTab) {
+        openTab({ viewMode: "document", docId: item.hit.pageId });
+        setOpen(false);
+      } else {
+        openSearchResult(item.hit.pageId, item.hit.blockId, query);
+      }
+      return;
+    }
+
+    if (item.kind === "view") {
+      setOpen(false);
+      navigateQuickJumpView(item.section, openInNewTab);
+      return;
+    }
+
+    if (item.kind === "folder") {
+      setOpen(false);
+      if (item.spaceId !== activeSpaceId) {
+        switchSpace(item.spaceId);
+      }
+      if (openInNewTab) {
+        openTab({
+          viewMode: "grid",
+          docId: null,
+          sidebarSection: "all",
+          folderId: item.folderId,
+          spaceId: item.spaceId,
+        });
+      } else {
+        selectSidebarItem({ kind: "folder", folderId: item.folderId });
+      }
+      return;
+    }
+
+    if (item.kind === "create") {
+      createNewDocument();
+      const createdId = useAppStore.getState().activeDocumentId;
+      if (createdId) {
+        updateDocumentMeta(createdId, { title: item.title });
+      }
+      setOpen(false);
+      showToast(`已创建新文档「${item.title}」`);
+    }
+  };
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={setOpen}>
@@ -300,9 +631,9 @@ export function QuickSearchModal() {
           <Dialog.Portal forceMount>
             <Dialog.Overlay asChild>
               <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ opacity: 0, pointerEvents: "auto" }}
+                animate={{ opacity: 1, pointerEvents: "auto" }}
+                exit={{ opacity: 0, pointerEvents: "none", transition: { duration: 0.08 } }}
                 transition={CRAFT_SNAPPY_SPRING}
                 className="fixed inset-0 z-50 bg-black/28 backdrop-blur-[3px] dark:bg-black/55"
               />
@@ -310,57 +641,97 @@ export function QuickSearchModal() {
 
             <Dialog.Content asChild>
               <motion.div
-                initial={{ opacity: 0, scale: 0.96, y: -12 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: -8 }}
+                initial={{ opacity: 0, scale: 0.96, y: -12, pointerEvents: "auto" }}
+                animate={{ opacity: 1, scale: 1, y: 0, pointerEvents: "auto" }}
+                exit={{ opacity: 0, scale: 0.97, y: -8, pointerEvents: "none", transition: { duration: 0.08 } }}
                 transition={CRAFT_SNAPPY_SPRING}
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown") {
                     e.preventDefault();
                     setActiveIndex((prev) =>
-                      hits.length === 0 ? 0 : (prev + 1) % hits.length
+                      unifiedItems.length === 0
+                        ? 0
+                        : (prev + 1) % unifiedItems.length
                     );
                   } else if (e.key === "ArrowUp") {
                     e.preventDefault();
                     setActiveIndex((prev) =>
-                      hits.length === 0
+                      unifiedItems.length === 0
                         ? 0
-                        : (prev - 1 + hits.length) % hits.length
+                        : (prev - 1 + unifiedItems.length) %
+                          unifiedItems.length
                     );
                   } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    const target = hits[activeIndex];
+                    const target = unifiedItems[activeIndex];
                     if (target) {
                       e.preventDefault();
-                      openSearchResult(target.pageId, target.blockId, query);
+                      executeItem(target, e.metaKey || e.ctrlKey);
                     }
                   }
                 }}
-                className="fixed left-1/2 top-[13%] z-50 w-[628px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
+                className="fixed left-1/2 top-[13%] z-50 w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
               >
                 <Dialog.Title className="sr-only">
-                  全局混合语义检索与快速跳转面板
+                  快速打开与全局混合语义检索面板
                 </Dialog.Title>
                 <Dialog.Description className="sr-only">
-                  基于 SQLite FTS5 与本地 256d 向量引擎毫秒级混合检索所有页面、嵌套子卡片与段落块内容，按回车直达目标位置
+                  快速跳转页面、文件夹或工作区视图，并支持 SQLite FTS5 与本地 256d 向量混合检索及一键新建文档
                 </Dialog.Description>
 
                 {/* Top Search Input Row */}
                 <div className="flex h-[54px] items-center gap-3 border-b border-[var(--border-subtle)] px-4">
-                  <Search
-                    aria-hidden="true"
-                    className="h-4.5 w-4.5 shrink-0 text-[var(--craft-accent)]"
-                  />
+                  {panelMode === "quick-open" ? (
+                    <Compass
+                      aria-hidden="true"
+                      className="h-4.5 w-4.5 shrink-0 text-[var(--craft-accent)]"
+                    />
+                  ) : (
+                    <Search
+                      aria-hidden="true"
+                      className="h-4.5 w-4.5 shrink-0 text-[var(--craft-accent)]"
+                    />
+                  )}
                   <label htmlFor="craft-cmdk-search-input" className="sr-only">
-                    搜索页面标题、卡片或块文本内容
+                    搜索页面标题、卡片、视图或输入新文档名称
                   </label>
                   <input
                     id="craft-cmdk-search-input"
                     autoFocus
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder={activeModeMeta?.placeholder}
+                    placeholder={
+                      panelMode === "quick-open"
+                        ? "Quick Open (⌘O)：输入文档名、视图 (Calendar/Tasks/Tags) 或直接新建…"
+                        : activeModeMeta?.placeholder
+                    }
                     className="craft-selectable h-full flex-1 bg-transparent text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                   />
+
+                  {/* Quick Open vs Hybrid Search Mode Switch */}
+                  <div className="inline-flex shrink-0 items-center rounded-[7px] border border-[var(--border-subtle)] bg-[var(--bg-control)] p-0.5 text-[10.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setPanelMode("quick-open")}
+                      className={`rounded-[5px] px-2 py-0.5 font-medium transition-colors ${
+                        panelMode === "quick-open"
+                          ? "bg-[var(--bg-segment-active)] text-[var(--text-primary)] shadow-2xs"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      ⌘O 跳转
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPanelMode("search")}
+                      className={`rounded-[5px] px-2 py-0.5 font-medium transition-colors ${
+                        panelMode === "search"
+                          ? "bg-[var(--bg-segment-active)] text-[var(--text-primary)] shadow-2xs"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      ⌘K 检索
+                    </button>
+                  </div>
 
                   {/* Scope Filter Toggle */}
                   <button
@@ -378,7 +749,7 @@ export function QuickSearchModal() {
                       : "全部空间"}
                   </button>
 
-                  <kbd className="rounded-[5px] border border-[var(--border-subtle)] px-1.5 py-0.5 font-craft-mono text-[10.5px] text-[var(--text-muted)]">
+                  <kbd className="craft-shortcut-hint rounded-[5px] border border-[var(--border-subtle)] px-1.5 py-0.5 font-craft-mono text-[10.5px] text-[var(--text-muted)]">
                     ESC
                   </kbd>
                 </div>
@@ -447,7 +818,11 @@ export function QuickSearchModal() {
                       ) : (
                         <>
                           <FileText aria-hidden="true" className="h-3 w-3" />
-                          <span>最近编辑的页面与子卡片</span>
+                          <span>
+                            {panelMode === "quick-open"
+                              ? "最近编辑文档 & 快捷视图"
+                              : "最近编辑的页面与子卡片"}
+                          </span>
                         </>
                       )}
                     </span>
@@ -461,9 +836,9 @@ export function QuickSearchModal() {
                 <div
                   role="listbox"
                   aria-label="混合语义搜索结果"
-                  className="craft-scroll max-h-[372px] overflow-y-auto p-2"
+                  className="craft-scroll max-h-[388px] overflow-y-auto p-2"
                 >
-                  {hits.length === 0 ? (
+                  {unifiedItems.length === 0 ? (
                     <div className="flex flex-col items-center justify-center py-12 text-center">
                       <Layers
                         aria-hidden="true"
@@ -479,8 +854,96 @@ export function QuickSearchModal() {
                       </p>
                     </div>
                   ) : (
-                    hits.map((hit, idx) => {
+                    unifiedItems.map((item, idx) => {
                       const selected = idx === activeIndex;
+
+                      if (item.kind === "view" || item.kind === "folder") {
+                        return (
+                          <button
+                            key={item.id}
+                            ref={(el) => {
+                              itemRefs.current[idx] = el;
+                            }}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onMouseEnter={() => setActiveIndex(idx)}
+                            onClick={(e) =>
+                              executeItem(item, e.metaKey || e.ctrlKey)
+                            }
+                            className={`group flex w-full items-center gap-3 rounded-[11px] px-3 py-2 text-left transition-colors ${
+                              selected
+                                ? "bg-[var(--craft-accent-soft)]"
+                                : "hover:bg-[var(--bg-sidebar-hover)]"
+                            }`}
+                          >
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[15px] shadow-2xs">
+                              {item.kind === "folder" ? (
+                                <Folder className="h-4 w-4 text-[var(--craft-accent)]" />
+                              ) : (
+                                item.icon
+                              )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                                  {item.label}
+                                </span>
+                                <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-control)] px-1.5 py-0.2 text-[10px] text-[var(--text-muted)]">
+                                  {item.kind === "folder" ? "文件夹" : "工作区视图"}
+                                </span>
+                              </div>
+                              <div className="truncate text-[11.5px] text-[var(--text-muted)]">
+                                {item.subtitle}
+                              </div>
+                            </div>
+                            <ArrowUpRight
+                              aria-hidden="true"
+                              className={`h-4 w-4 shrink-0 ${
+                                selected
+                                  ? "text-[var(--craft-accent)]"
+                                  : "text-[var(--text-muted)] opacity-45"
+                              }`}
+                            />
+                          </button>
+                        );
+                      }
+
+                      if (item.kind === "create") {
+                        return (
+                          <button
+                            key={item.id}
+                            ref={(el) => {
+                              itemRefs.current[idx] = el;
+                            }}
+                            type="button"
+                            role="option"
+                            aria-selected={selected}
+                            onMouseEnter={() => setActiveIndex(idx)}
+                            onClick={() => executeItem(item, false)}
+                            className={`mt-1 flex w-full items-center gap-3 rounded-[11px] border border-dashed px-3 py-2.5 text-left transition-colors ${
+                              selected
+                                ? "border-[var(--craft-accent)] bg-[var(--craft-accent-soft)]"
+                                : "border-[var(--border-subtle)] hover:bg-[var(--bg-sidebar-hover)]"
+                            }`}
+                          >
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--craft-accent-soft)] text-[var(--craft-accent)]">
+                              <FilePlus2 className="h-4 w-4" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[13px] font-semibold text-[var(--craft-accent)]">
+                                {item.label}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-muted)]">
+                                立即在当前空间创建空白文档并进入编辑
+                              </div>
+                            </div>
+                            <CornerDownLeft className="h-3.5 w-3.5 text-[var(--craft-accent)]" />
+                          </button>
+                        );
+                      }
+
+                      const hit = item.hit;
                       const badge =
                         HIT_BADGE_META[hit.blockType] ?? HIT_BADGE_META.text;
                       const sourceMeta =
@@ -489,7 +952,7 @@ export function QuickSearchModal() {
 
                       return (
                         <button
-                          key={`${hit.blockId}-${idx}`}
+                          key={item.id}
                           ref={(el) => {
                             itemRefs.current[idx] = el;
                           }}
@@ -497,8 +960,8 @@ export function QuickSearchModal() {
                           role="option"
                           aria-selected={selected}
                           onMouseEnter={() => setActiveIndex(idx)}
-                          onClick={() =>
-                            openSearchResult(hit.pageId, hit.blockId, query)
+                          onClick={(e) =>
+                            executeItem(item, e.metaKey || e.ctrlKey)
                           }
                           className={`group flex w-full items-start gap-3 rounded-[11px] px-3 py-2.5 text-left transition-colors ${
                             selected
@@ -574,17 +1037,18 @@ export function QuickSearchModal() {
                       className="h-3 w-3 shrink-0 text-emerald-500"
                     />
                     <span className="truncate">
-                      SQLite FTS5 + 256d 向量引擎 · 已索引{" "}
-                      {searchResult.totalIndexed} 块 ·{" "}
+                      SQLite FTS5 + 256d · {searchResult.totalIndexed} 块 ·{" "}
                       {searchResult.indexedVectors} 向量
                     </span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-2">
+                  <span className="craft-shortcut-hint flex shrink-0 items-center gap-2">
                     <span>↑↓ 选择</span>
+                    <span>·</span>
+                    <span>⌘↵ 新标签页</span>
                     <span>·</span>
                     <span className="flex items-center gap-1 font-medium text-[var(--text-secondary)]">
                       <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
-                      直达页面或段落块
+                      打开
                     </span>
                   </span>
                 </div>

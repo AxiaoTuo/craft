@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -585,4 +586,165 @@ pub struct SemanticSearchKnowledgeOutput {
     pub model_name: String,
     pub dimensions: usize,
     pub hits: Vec<AgentSemanticSearchHit>,
+}
+
+// ============================================================================
+// Milestone M2: Settings, Backlinks, Templates, Tasks/Tags, Assets & Export DTOs
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppSettingsDto {
+    pub theme: String,
+    pub accent_color: String,
+    pub is_sidebar_open: bool,
+    pub is_inspector_open: bool,
+    pub expanded_folder_ids: HashMap<String, bool>,
+    pub default_font: String,
+    pub default_page_width: String,
+    pub completed_task_style: String,
+    pub show_shortcut_hints: bool,
+    pub daily_note_template_id: Option<String>,
+    pub block_spacing: String,
+    pub updated_at: i64,
+}
+
+impl Default for AppSettingsDto {
+    fn default() -> Self {
+        let mut expanded = HashMap::new();
+        expanded.insert("folder-architecture".to_string(), true);
+        expanded.insert("folder-design-system".to_string(), true);
+        expanded.insert("folder-reading".to_string(), true);
+        expanded.insert("folder-mcp".to_string(), true);
+
+        Self {
+            theme: "light".to_string(),
+            accent_color: "#0087FF".to_string(),
+            is_sidebar_open: true,
+            is_inspector_open: true,
+            expanded_folder_ids: expanded,
+            default_font: "sans".to_string(),
+            default_page_width: "standard".to_string(),
+            completed_task_style: "strikethrough".to_string(),
+            show_shortcut_hints: true,
+            daily_note_template_id: None,
+            block_spacing: "classic".to_string(),
+            updated_at: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BacklinkDto {
+    pub id: String,
+    pub source_block_id: String,
+    pub source_page_id: String,
+    pub source_page_title: String,
+    pub source_page_icon: String,
+    pub target_block_id: String,
+    pub link_type: String,
+    pub label: String,
+    pub snippet: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskItemDto {
+    pub block_id: String,
+    pub page_id: String,
+    pub page_title: String,
+    pub page_icon: String,
+    pub folder_id: Option<String>,
+    pub space_id: String,
+    pub text: String,
+    pub todo_state: String,
+    pub schedule_date: Option<String>,
+    pub deadline_date: Option<String>,
+    pub completed_at: Option<i64>,
+    pub rank: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagOccurrenceDto {
+    pub block_id: String,
+    pub page_id: String,
+    pub page_title: String,
+    pub page_icon: String,
+    pub snippet: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TagSummaryDto {
+    pub tag: String,
+    pub parent_tag: Option<String>,
+    pub count: usize,
+    pub occurrences: Vec<TagOccurrenceDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateDto {
+    pub id: String,
+    pub space_id: Option<String>,
+    pub name: String,
+    pub category: String,
+    pub icon: String,
+    pub description: String,
+    pub content_markdown: String,
+    pub is_builtin: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTemplateRequest {
+    pub space_id: Option<String>,
+    pub name: String,
+    pub category: Option<String>,
+    pub icon: Option<String>,
+    pub description: Option<String>,
+    pub content_markdown: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetDto {
+    pub id: String,
+    pub space_id: String,
+    pub filename: String,
+    pub mime_type: String,
+    pub byte_size: i64,
+    pub rel_path: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetDataDto {
+    pub id: String,
+    pub space_id: String,
+    pub filename: String,
+    pub mime_type: String,
+    pub byte_size: i64,
+    pub rel_path: String,
+    pub created_at: i64,
+    pub base64_data: String,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPayloadDto {
+    pub page_id: String,
+    pub title: String,
+    pub filename: String,
+    pub mime_type: String,
+    pub content: String,
 }

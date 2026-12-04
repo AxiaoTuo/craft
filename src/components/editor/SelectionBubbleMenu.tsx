@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AtSign,
   Bold,
   Check,
   Code,
@@ -9,6 +10,7 @@ import {
   Italic,
   Layers,
   Link2,
+  Sigma,
   Strikethrough,
   Underline,
   Unlink,
@@ -55,10 +57,10 @@ const INLINE_HIGHLIGHT_COLORS: Array<{
     swatch: "#FACC15",
   },
   {
-    id: "blue",
-    label: "晴空蓝荧光",
-    color: "rgba(56, 189, 248, 0.30)",
-    swatch: "#38BDF8",
+    id: "lime",
+    label: "青柠黄荧光",
+    color: "rgba(163, 230, 53, 0.34)",
+    swatch: "#A3E635",
   },
   {
     id: "green",
@@ -67,10 +69,16 @@ const INLINE_HIGHLIGHT_COLORS: Array<{
     swatch: "#34D399",
   },
   {
-    id: "pink",
-    label: "樱花粉荧光",
-    color: "rgba(251, 113, 133, 0.28)",
-    swatch: "#FB7185",
+    id: "cyan",
+    label: "冰川青荧光",
+    color: "rgba(34, 211, 238, 0.30)",
+    swatch: "#22D3EE",
+  },
+  {
+    id: "blue",
+    label: "晴空蓝荧光",
+    color: "rgba(56, 189, 248, 0.30)",
+    swatch: "#38BDF8",
   },
   {
     id: "purple",
@@ -78,18 +86,43 @@ const INLINE_HIGHLIGHT_COLORS: Array<{
     color: "rgba(167, 139, 250, 0.30)",
     swatch: "#A78BFA",
   },
+  {
+    id: "pink",
+    label: "樱花粉荧光",
+    color: "rgba(251, 113, 133, 0.28)",
+    swatch: "#FB7185",
+  },
+  {
+    id: "red",
+    label: "珊瑚红荧光",
+    color: "rgba(248, 113, 113, 0.30)",
+    swatch: "#F87171",
+  },
+  {
+    id: "gray",
+    label: "石板灰荧光",
+    color: "rgba(148, 163, 184, 0.28)",
+    swatch: "#94A3B8",
+  },
 ];
 
 interface SelectionBubbleMenuProps {
   docId?: string;
   editor: Editor | null;
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  multiSelectActive?: boolean;
+  onOpenWikiMenu?: (
+    initialQuery: string,
+    replaceRange: { from: number; to: number }
+  ) => void;
 }
 
 export function SelectionBubbleMenu({
   docId,
   editor,
   scrollContainerRef,
+  multiSelectActive = false,
+  onOpenWikiMenu,
 }: SelectionBubbleMenuProps) {
   const convertBlockToCard = useAppStore((s) => s.convertBlockToCard);
   const [coords, setCoords] = useState<BubbleCoords | null>(null);
@@ -103,8 +136,9 @@ export function SelectionBubbleMenu({
   const [, setRenderTick] = useState(0);
 
   const computeCoords = useCallback(() => {
-    if (!editor || editor.isDestroyed) {
+    if (!editor || editor.isDestroyed || !editor.isEditable || multiSelectActive) {
       setCoords(null);
+      setActiveSubpanel("none");
       return;
     }
 
@@ -170,7 +204,7 @@ export function SelectionBubbleMenu({
       placeBelow,
     });
     setRenderTick((t) => t + 1);
-  }, [activeSubpanel, editor]);
+  }, [activeSubpanel, editor, multiSelectActive]);
 
   useEffect(() => {
     if (!editor) return;
@@ -337,16 +371,20 @@ export function SelectionBubbleMenu({
             opacity: 0,
             scale: 0.93,
             y: coords.placeBelow ? -6 : 6,
+            pointerEvents: "auto",
           }}
           animate={{
             opacity: 1,
             scale: 1,
             y: 0,
+            pointerEvents: "auto",
           }}
           exit={{
             opacity: 0,
             scale: 0.95,
             y: coords.placeBelow ? -4 : 4,
+            pointerEvents: "none",
+            transition: { duration: 0.06 },
           }}
           transition={CRAFT_SNAPPY_SPRING}
           style={{
@@ -455,6 +493,43 @@ export function SelectionBubbleMenu({
                 <Link2 aria-hidden="true" className="h-3.5 w-3.5 stroke-[2.1]" />
               </BubbleToggleButton>
 
+              <BubbleToggleButton
+                label="行内 TeX 公式"
+                shortcut="⌘⇧E"
+                pressed={false}
+                onClick={() => {
+                  const { from, to } = editor.state.selection;
+                  const latex = editor.state.doc.textBetween(from, to, " ");
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContentAt(
+                      { from, to },
+                      { type: "inlineEquation", attrs: { latex } }
+                    )
+                    .run();
+                  setCoords(null);
+                }}
+              >
+                <Sigma aria-hidden="true" className="h-3.5 w-3.5 stroke-[2.1]" />
+              </BubbleToggleButton>
+
+              {onOpenWikiMenu && (
+                <BubbleToggleButton
+                  label="链接到页面或块"
+                  shortcut="⌘⇧K"
+                  pressed={false}
+                  onClick={() => {
+                    const { from, to } = editor.state.selection;
+                    const q = editor.state.doc.textBetween(from, to, " ").trim();
+                    setCoords(null);
+                    onOpenWikiMenu(q, { from, to });
+                  }}
+                >
+                  <AtSign aria-hidden="true" className="h-3.5 w-3.5 stroke-[2.1]" />
+                </BubbleToggleButton>
+              )}
+
               {docId && (
                 <>
                   <span
@@ -491,7 +566,7 @@ export function SelectionBubbleMenu({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -4, scale: 0.96 }}
                 transition={CRAFT_SNAPPY_SPRING}
-                className="mt-1.5 w-[236px] rounded-[12px] border border-[var(--border-strong)] bg-[var(--bg-popover)] p-2.5 shadow-[var(--shadow-popover)] backdrop-blur-2xl"
+                className="mt-1.5 w-[264px] rounded-[12px] border border-[var(--border-strong)] bg-[var(--bg-popover)] p-2.5 shadow-[var(--shadow-popover)] backdrop-blur-2xl"
               >
                 <div className="mb-1.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
                   文字颜色
@@ -540,7 +615,7 @@ export function SelectionBubbleMenu({
                 <div className="mb-1.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
                   背景荧光高亮
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="grid grid-cols-5 gap-1.5">
                   {INLINE_HIGHLIGHT_COLORS.map((item) => {
                     const selected =
                       item.color === null
@@ -550,6 +625,7 @@ export function SelectionBubbleMenu({
                       <button
                         key={item.id}
                         type="button"
+                        data-highlight-color={item.id}
                         aria-label={item.label}
                         title={item.label}
                         onMouseDown={(e) => e.preventDefault()}

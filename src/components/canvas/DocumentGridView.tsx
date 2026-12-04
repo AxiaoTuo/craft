@@ -2,22 +2,28 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  ArrowUpDown,
   Clock,
+  Columns3,
   Copy,
   Download,
+  EyeOff,
   FileCode2,
   FilePlus2,
   FileText,
   FileUp,
   Folder,
   FolderInput,
+  Globe,
   Layers,
+  LayoutGrid,
+  LayoutTemplate,
+  List,
   RotateCcw,
   Star,
   Trash2,
-  X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   openCraftContextMenu,
   type CraftContextMenuItem,
@@ -31,8 +37,44 @@ import {
   FONT_FAMILY_OPTIONS,
   resolveBackdropStyle,
 } from "@/lib/stylePresets";
-import { useAppStore } from "@/store/useAppStore";
-import type { DocumentPage, FolderNode } from "@/types/block";
+import {
+  selectUnsortedRootDocuments,
+  useAppStore,
+} from "@/store/useAppStore";
+import type { DocumentPage } from "@/types/block";
+
+export type GridLayoutMode = "grid" | "list" | "waterfall";
+export type GridSortMode = "updated" | "title" | "blocks";
+
+export function filterAndSortGridDocuments(
+  docs: DocumentPage[],
+  options: {
+    hideDailyNotes: boolean;
+    sortBy: GridSortMode;
+  }
+): DocumentPage[] {
+  const filtered = options.hideDailyNotes
+    ? docs.filter((d) => !d.dailyDate && !d.id.startsWith("doc-daily-"))
+    : [...docs];
+
+  filtered.sort((a, b) => {
+    if (options.sortBy === "title") {
+      return a.title.localeCompare(b.title, "zh-CN");
+    }
+    if (options.sortBy === "blocks") {
+      if (b.blocks.length !== a.blocks.length) {
+        return b.blocks.length - a.blocks.length;
+      }
+      return (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0);
+    }
+    // "updated"
+    const timeDiff = (b.updatedAtMs ?? 0) - (a.updatedAtMs ?? 0);
+    if (timeDiff !== 0) return timeDiff;
+    return a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0;
+  });
+
+  return filtered;
+}
 
 export function DocumentGridView() {
   const theme = useAppStore((s) => s.theme);
@@ -41,6 +83,7 @@ export function DocumentGridView() {
   const activeSpaceId = useAppStore((s) => s.activeSpaceId);
   const sidebarSelection = useAppStore((s) => s.sidebarSelection);
   const openDocument = useAppStore((s) => s.openDocument);
+  const openTab = useAppStore((s) => s.openTab);
   const createNewDocument = useAppStore((s) => s.createNewDocument);
   const toggleDocumentStar = useAppStore((s) => s.toggleDocumentStar);
   const toggleDocumentTrash = useAppStore((s) => s.toggleDocumentTrash);
@@ -51,41 +94,52 @@ export function DocumentGridView() {
   );
   const emptyTrash = useAppStore((s) => s.emptyTrash);
   const exportDocumentMarkdown = useAppStore((s) => s.exportDocumentMarkdown);
-  const importMarkdownDocument = useAppStore((s) => s.importMarkdownDocument);
+  const exportDocumentHtml = useAppStore((s) => s.exportDocumentHtml);
   const showToast = useAppStore((s) => s.showToast);
 
+  const [layoutMode, setLayoutMode] = useState<GridLayoutMode>("grid");
+  const [sortBy, setSortBy] = useState<GridSortMode>("updated");
+  const [hideDailyNotes, setHideDailyNotes] = useState(false);
+
   const [isEmptyTrashConfirmOpen, setIsEmptyTrashConfirmOpen] = useState(false);
-  const [isImportDialogOpen, setIsImportDialogOpen] = useState(false);
-  const [importTitle, setImportTitle] = useState("");
-  const [importMarkdown, setImportMarkdown] = useState("");
-  const [importFolderId, setImportFolderId] = useState<string>("");
-  const [isImporting, setIsImporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const spaceFolders = useMemo(
     () => folders.filter((f) => f.spaceId === activeSpaceId),
     [activeSpaceId, folders]
   );
 
-  const { headerTitle, headerSubtitle, visibleDocs, isTrashView } =
+  const isAllDocsSection =
+    sidebarSelection.kind === "quick" && sidebarSelection.key === "all";
+
+  const { headerTitle, headerSubtitle, rawVisibleDocs, isTrashView } =
     useMemo(() => {
       const spaceDocs = documents.filter((d) => d.spaceId === activeSpaceId);
       const rootDocs = spaceDocs.filter((d) => !d.isCardSubpage);
 
       if (sidebarSelection.kind === "quick") {
         switch (sidebarSelection.key) {
+          case "unsorted":
+            return {
+              headerTitle: "Unsorted",
+              headerSubtitle: "尚未归入任何文件夹的根目录文档",
+              rawVisibleDocs: selectUnsortedRootDocuments(
+                documents,
+                activeSpaceId
+              ),
+              isTrashView: false,
+            };
           case "starred":
             return {
               headerTitle: "Starred",
               headerSubtitle: "已加星标重点沉淀的核心文档与嵌套子卡片",
-              visibleDocs: spaceDocs.filter((d) => d.starred && !d.trashed),
+              rawVisibleDocs: spaceDocs.filter((d) => d.starred && !d.trashed),
               isTrashView: false,
             };
           case "daily":
             return {
               headerTitle: "Daily Notes",
               headerSubtitle: "按时间轴组织的每日思考与行动记录",
-              visibleDocs: rootDocs.filter(
+              rawVisibleDocs: rootDocs.filter(
                 (d) => Boolean(d.dailyDate) && !d.trashed
               ),
               isTrashView: false,
@@ -95,7 +149,7 @@ export function DocumentGridView() {
               headerTitle: "Trash",
               headerSubtitle:
                 "已移入废纸篓的页面与子卡片，可随时恢复或彻底删除",
-              visibleDocs: spaceDocs.filter((d) => d.trashed),
+              rawVisibleDocs: spaceDocs.filter((d) => d.trashed),
               isTrashView: true,
             };
           case "all":
@@ -104,7 +158,7 @@ export function DocumentGridView() {
               headerTitle: "All Documents",
               headerSubtitle:
                 "点击任意文档卡片进入沉浸式块级画布（共享元素 Hero 转场）",
-              visibleDocs: rootDocs.filter((d) => !d.trashed),
+              rawVisibleDocs: rootDocs.filter((d) => !d.trashed),
               isTrashView: false,
             };
         }
@@ -132,7 +186,7 @@ export function DocumentGridView() {
       return {
         headerTitle: targetFolder?.name ?? "文件夹",
         headerSubtitle: "该目录下的全部结构化页面与知识卡片",
-        visibleDocs: rootDocs.filter(
+        rawVisibleDocs: rootDocs.filter(
           (d) =>
             !d.trashed && d.folderId !== null && childFolderIds.has(d.folderId)
         ),
@@ -140,50 +194,21 @@ export function DocumentGridView() {
       };
     }, [activeSpaceId, documents, folders, sidebarSelection, spaceFolders]);
 
+  const visibleDocs = useMemo(
+    () =>
+      filterAndSortGridDocuments(rawVisibleDocs, {
+        hideDailyNotes: isAllDocsSection && hideDailyNotes,
+        sortBy,
+      }),
+    [hideDailyNotes, isAllDocsSection, rawVisibleDocs, sortBy]
+  );
+
   const openImportDialog = () => {
-    setImportTitle("");
-    setImportMarkdown("");
-    setImportFolderId(
-      sidebarSelection.kind === "folder" ? sidebarSelection.folderId : ""
+    window.dispatchEvent(
+      new CustomEvent("xtcraft:open-modal", {
+        detail: { modal: "import-markdown" },
+      })
     );
-    setIsImportDialogOpen(true);
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const content = await file.text();
-      const baseName = file.name.replace(/\.(md|markdown|txt)$/i, "");
-      if (!importTitle.trim()) {
-        setImportTitle(baseName);
-      }
-      setImportMarkdown(content);
-    } catch (err) {
-      console.error("[XT Craft] Failed to read Markdown file:", err);
-      showToast("读取本地 Markdown 文件失败");
-    } finally {
-      e.target.value = "";
-    }
-  };
-
-  const handleSubmitImport = async () => {
-    if (!importMarkdown.trim()) return;
-    setIsImporting(true);
-    try {
-      const createdId = await importMarkdownDocument(
-        importTitle,
-        importMarkdown,
-        importFolderId || null
-      );
-      if (createdId) {
-        setIsImportDialogOpen(false);
-        setImportTitle("");
-        setImportMarkdown("");
-      }
-    } finally {
-      setIsImporting(false);
-    }
   };
 
   const handleCardContextMenu = (e: React.MouseEvent, doc: DocumentPage) => {
@@ -202,6 +227,25 @@ export function DocumentGridView() {
         if (!md) return;
         downloadMarkdownFile(doc.title, md);
         showToast(`已下载 ${doc.title}.md`);
+      })();
+    };
+
+    const downloadHtmlAction = () => {
+      void (async () => {
+        const payload = await exportDocumentHtml(doc.id);
+        if (!payload) return;
+        const blob = new Blob([payload.content], {
+          type: payload.mimeType || "text/html;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = payload.filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        globalThis.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`已导出 ${payload.filename}`);
       })();
     };
 
@@ -284,6 +328,13 @@ export function DocumentGridView() {
       },
       {
         type: "item",
+        id: `open-tab-${doc.id}`,
+        label: "在新标签页中打开",
+        icon: Copy,
+        onSelect: () => openTab({ viewMode: "document", docId: doc.id }),
+      },
+      {
+        type: "item",
         id: `star-${doc.id}`,
         label: doc.starred ? "取消星标" : "设为星标",
         icon: Star,
@@ -311,6 +362,13 @@ export function DocumentGridView() {
         icon: Download,
         onSelect: downloadMarkdownAction,
       },
+      {
+        type: "item",
+        id: `export-html-${doc.id}`,
+        label: "导出 HTML (.html)",
+        icon: Globe,
+        onSelect: downloadHtmlAction,
+      },
       ...folderItems,
       { type: "separator", id: `sep-end-${doc.id}` },
       {
@@ -333,7 +391,7 @@ export function DocumentGridView() {
     <div className="craft-scroll h-full w-full overflow-y-auto px-8 py-7 select-none">
       <div className="mx-auto max-w-[1060px]">
         {/* Section Header */}
-        <div className="mb-6 flex items-end justify-between gap-4">
+        <div className="relative z-10 mb-4 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-[24px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
               {headerTitle}
@@ -358,7 +416,25 @@ export function DocumentGridView() {
               </motion.button>
             )
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                transition={CRAFT_SPRING}
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent("xtcraft:open-modal", {
+                      detail: { modal: "template-picker" },
+                    })
+                  )
+                }
+                className="flex h-[32px] items-center gap-1.5 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-control)] px-3 text-[12.5px] font-medium text-[var(--text-secondary)] shadow-2xs transition-colors hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
+              >
+                <LayoutTemplate className="h-3.5 w-3.5 stroke-[2]" />
+                <span>从模板新建</span>
+              </motion.button>
+
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.02 }}
@@ -386,7 +462,84 @@ export function DocumentGridView() {
           )}
         </div>
 
-        {/* Document Card Wall */}
+        {/* All Docs / Collection View Controls: Layout Switcher + Sort + Hide Daily Notes */}
+        {!isTrashView && (
+          <div className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3.5">
+            <div className="flex items-center gap-2">
+              <div
+                role="group"
+                aria-label="切换卡片墙布局"
+                className="inline-flex items-center rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-control)] p-0.5"
+              >
+                {(
+                  [
+                    { id: "grid", label: "网格", icon: LayoutGrid },
+                    { id: "list", label: "列表", icon: List },
+                    { id: "waterfall", label: "瀑布流", icon: Columns3 },
+                  ] as const
+                ).map((opt) => {
+                  const Icon = opt.icon;
+                  const active = layoutMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setLayoutMode(opt.id)}
+                      className={`relative flex h-[26px] items-center gap-1 rounded-[7px] px-2.5 text-[11.5px] font-medium transition-colors ${
+                        active
+                          ? "text-[var(--text-primary)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {active && (
+                        <motion.div
+                          layoutId="grid-layout-mode-pill"
+                          transition={CRAFT_SNAPPY_SPRING}
+                          className="absolute inset-0 rounded-[7px] bg-[var(--bg-segment-active)] shadow-[var(--shadow-xs)]"
+                        />
+                      )}
+                      <Icon className="relative z-10 h-3 w-3" />
+                      <span className="relative z-10">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {isAllDocsSection && (
+                <button
+                  type="button"
+                  aria-pressed={hideDailyNotes}
+                  onClick={() => setHideDailyNotes((v) => !v)}
+                  className={`flex h-[30px] items-center gap-1.5 rounded-[8px] border px-2.5 text-[11.5px] font-medium transition-colors ${
+                    hideDailyNotes
+                      ? "border-[var(--craft-accent-border)] bg-[var(--craft-accent-soft)] text-[var(--craft-accent)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-control-hover)]"
+                  }`}
+                >
+                  <EyeOff className="h-3 w-3" />
+                  <span>隐藏 Daily Notes</span>
+                </button>
+              )}
+            </div>
+
+            <label className="flex items-center gap-1.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-control)] px-2.5 py-1 text-[11.5px] text-[var(--text-secondary)]">
+              <ArrowUpDown className="h-3 w-3 text-[var(--text-muted)]" />
+              <span>排序</span>
+              <select
+                aria-label="文档排序方式"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as GridSortMode)}
+                className="bg-transparent font-medium text-[var(--text-primary)] outline-none"
+              >
+                <option value="updated">最近更新</option>
+                <option value="title">标题 A–Z</option>
+                <option value="blocks">内容块数量</option>
+              </select>
+            </label>
+          </div>
+        )}
+
+        {/* Document Card Wall / List / Waterfall */}
         {visibleDocs.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-[16px] border border-dashed border-[var(--border-strong)] py-20 text-center">
             <Layers className="h-8 w-8 text-[var(--text-muted)] opacity-50" />
@@ -412,15 +565,106 @@ export function DocumentGridView() {
               </div>
             )}
           </div>
+        ) : layoutMode === "list" && !isTrashView ? (
+          <div className="relative z-0 space-y-1.5">
+            {visibleDocs.map((doc) => (
+              <div
+                key={doc.id}
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey) {
+                    e.preventDefault();
+                    openTab({ viewMode: "document", docId: doc.id });
+                  } else {
+                    openDocument(doc.id);
+                  }
+                }}
+                onContextMenu={(e) => handleCardContextMenu(e, doc)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (e.metaKey || e.ctrlKey) {
+                      openTab({ viewMode: "document", docId: doc.id });
+                    } else {
+                      openDocument(doc.id);
+                    }
+                  }
+                }}
+                className="group flex items-center justify-between gap-4 rounded-[11px] border border-[var(--border-card)] bg-[var(--bg-elevated)] px-4 py-2.5 shadow-2xs transition-colors hover:border-[var(--craft-accent)]/40 hover:bg-[var(--bg-control)]"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-control)] text-[15px]">
+                    {doc.icon}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">
+                        {doc.title}
+                      </span>
+                      {doc.starred && (
+                        <Star
+                          className="h-3 w-3 shrink-0 text-amber-500"
+                          fill="currentColor"
+                        />
+                      )}
+                    </div>
+                    <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                      {doc.subtitle || "无副标题"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-3 text-[11.5px] text-[var(--text-muted)]">
+                  <span>{doc.updatedAt}</span>
+                  <span className="rounded-full bg-[var(--bg-control)] px-2 py-0.5 text-[10.5px]">
+                    {doc.blocks.length} blocks
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={
+                      doc.starred
+                        ? `取消星标 ${doc.title}`
+                        : `设为星标 ${doc.title}`
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleDocumentStar(doc.id);
+                    }}
+                    className="flex h-6 w-6 items-center justify-center rounded-[6px] text-amber-500 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-control-hover)]"
+                  >
+                    <Star
+                      className="h-3.5 w-3.5"
+                      fill={doc.starred ? "currentColor" : "none"}
+                    />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div
+            className={
+              layoutMode === "waterfall" && !isTrashView
+                ? "relative z-0 columns-1 gap-5 space-y-5 sm:columns-2 lg:columns-3"
+                : "relative z-0 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+            }
+          >
             {visibleDocs.map((doc) => (
               <DocumentPreviewCard
                 key={doc.id}
                 doc={doc}
                 theme={theme}
                 isTrashView={isTrashView}
-                onOpen={() => openDocument(doc.id)}
+                waterfall={layoutMode === "waterfall" && !isTrashView}
+                onOpen={(e) => {
+                  if (e && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    openTab({ viewMode: "document", docId: doc.id });
+                  } else {
+                    openDocument(doc.id);
+                  }
+                }}
                 onToggleStar={() => toggleDocumentStar(doc.id)}
                 onToggleTrash={() => {
                   toggleDocumentTrash(doc.id);
@@ -450,20 +694,20 @@ export function DocumentGridView() {
             <Dialog.Portal forceMount>
               <Dialog.Overlay asChild>
                 <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
+                  initial={{ opacity: 0, pointerEvents: "auto" }}
+                  animate={{ opacity: 1, pointerEvents: "auto" }}
+                  exit={{ opacity: 0, pointerEvents: "none", transition: { duration: 0.08 } }}
                   transition={CRAFT_SNAPPY_SPRING}
                   className="fixed inset-0 z-50 bg-black/28 backdrop-blur-[3px] dark:bg-black/55"
                 />
               </Dialog.Overlay>
               <Dialog.Content asChild>
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.96, y: -8 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: -6 }}
+                  initial={{ opacity: 0, scale: 0.96, y: -8, pointerEvents: "auto" }}
+                  animate={{ opacity: 1, scale: 1, y: 0, pointerEvents: "auto" }}
+                  exit={{ opacity: 0, scale: 0.97, y: -6, pointerEvents: "none", transition: { duration: 0.08 } }}
                   transition={CRAFT_SNAPPY_SPRING}
-                  className="fixed left-1/2 top-[22%] z-50 w-[390px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-popover)] p-5 shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
+                  className="pointer-events-auto fixed left-1/2 top-[22%] z-50 w-[390px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-popover)] p-5 shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
                 >
                   <div className="flex items-start gap-3">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-rose-500/12 text-rose-500">
@@ -506,160 +750,6 @@ export function DocumentGridView() {
           )}
         </AnimatePresence>
       </Dialog.Root>
-
-      {/* Import Markdown Dialog */}
-      <Dialog.Root
-        open={isImportDialogOpen}
-        onOpenChange={setIsImportDialogOpen}
-      >
-        <AnimatePresence>
-          {isImportDialogOpen && (
-            <Dialog.Portal forceMount>
-              <Dialog.Overlay asChild>
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={CRAFT_SNAPPY_SPRING}
-                  className="fixed inset-0 z-50 bg-black/28 backdrop-blur-[3px] dark:bg-black/55"
-                />
-              </Dialog.Overlay>
-              <Dialog.Content asChild>
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.96, y: -10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: -8 }}
-                  transition={CRAFT_SNAPPY_SPRING}
-                  className="fixed left-1/2 top-[11%] z-50 flex max-h-[82vh] w-[560px] max-w-[94vw] -translate-x-1/2 flex-col overflow-hidden rounded-[18px] border border-[var(--border-strong)] bg-[var(--bg-popover)] shadow-[var(--shadow-popover)] backdrop-blur-2xl select-none"
-                >
-                  <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-[var(--craft-accent-soft)] text-[var(--craft-accent)]">
-                        <FileUp className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <Dialog.Title className="text-[14.5px] font-semibold text-[var(--text-primary)]">
-                          导入 Markdown 文档
-                        </Dialog.Title>
-                        <Dialog.Description className="text-[11.5px] text-[var(--text-muted)]">
-                          选择本地 .md 文件或直接粘贴 Markdown，自动解析为 Craft 块级结构
-                        </Dialog.Description>
-                      </div>
-                    </div>
-                    <Dialog.Close asChild>
-                      <button
-                        type="button"
-                        aria-label="关闭导入弹窗"
-                        className="flex h-7 w-7 items-center justify-center rounded-[7px] text-[var(--text-muted)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </Dialog.Close>
-                  </div>
-
-                  <div className="craft-scroll flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
-                    {/* File Picker Trigger */}
-                    <div>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".md,.markdown,.txt,text/markdown,text/plain"
-                        onChange={(e) => void handleFileChange(e)}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full items-center justify-center gap-2 rounded-[11px] border border-dashed border-[var(--border-strong)] bg-[var(--bg-control)] px-4 py-3 text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--craft-accent)]/60 hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-                      >
-                        <FileUp className="h-4 w-4 text-[var(--craft-accent)]" />
-                        <span>从本地选择 .md / .markdown 文件</span>
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor="craft-import-md-title"
-                          className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]"
-                        >
-                          页面标题（留空则取首个 # 标题）
-                        </label>
-                        <input
-                          id="craft-import-md-title"
-                          type="text"
-                          value={importTitle}
-                          onChange={(e) => setImportTitle(e.target.value)}
-                          placeholder="例如：架构设计方案"
-                          className="craft-selectable h-[33px] w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--craft-accent)]"
-                        />
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="craft-import-md-folder"
-                          className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]"
-                        >
-                          目标文件夹
-                        </label>
-                        <select
-                          id="craft-import-md-folder"
-                          value={importFolderId}
-                          onChange={(e) => setImportFolderId(e.target.value)}
-                          className="h-[33px] w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-[12.5px] text-[var(--text-primary)] outline-none focus:border-[var(--craft-accent)]"
-                        >
-                          <option value="">根目录（未分类）</option>
-                          {spaceFolders.map((f: FolderNode) => (
-                            <option key={f.id} value={f.id}>
-                              {f.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="craft-import-md-content"
-                        className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]"
-                      >
-                        Markdown 正文内容
-                      </label>
-                      <textarea
-                        id="craft-import-md-content"
-                        rows={9}
-                        value={importMarkdown}
-                        onChange={(e) => setImportMarkdown(e.target.value)}
-                        placeholder={`# 标题示例\n\n- [x] 支持待办事项\n- 支持列表、引用、代码块与分割线\n\n> 粘贴任意 Markdown 文本立即转换为 Craft 块级文档`}
-                        className="craft-selectable craft-scroll w-full resize-none rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 font-craft-mono text-[12px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--craft-accent)]"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-5 py-3">
-                    <Dialog.Close asChild>
-                      <button
-                        type="button"
-                        className="h-[31px] rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-control)] px-3.5 text-[12.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
-                      >
-                        取消
-                      </button>
-                    </Dialog.Close>
-                    <button
-                      type="button"
-                      disabled={!importMarkdown.trim() || isImporting}
-                      onClick={() => void handleSubmitImport()}
-                      className="h-[31px] rounded-[8px] bg-[var(--craft-accent)] px-4 text-[12.5px] font-medium text-white shadow-xs transition-colors hover:bg-[var(--craft-accent-hover)] disabled:opacity-45"
-                    >
-                      {isImporting ? "导入中…" : "导入并打开"}
-                    </button>
-                  </div>
-                </motion.div>
-              </Dialog.Content>
-            </Dialog.Portal>
-          )}
-        </AnimatePresence>
-      </Dialog.Root>
     </div>
   );
 }
@@ -668,7 +758,8 @@ interface DocumentPreviewCardProps {
   doc: DocumentPage;
   theme: "light" | "dark";
   isTrashView: boolean;
-  onOpen: () => void;
+  waterfall?: boolean;
+  onOpen: (e?: React.MouseEvent | React.KeyboardEvent) => void;
   onToggleStar: () => void;
   onToggleTrash: () => void;
   onPermanentDelete: () => void;
@@ -679,6 +770,7 @@ function DocumentPreviewCard({
   doc,
   theme,
   isTrashView,
+  waterfall = false,
   onOpen,
   onToggleStar,
   onToggleTrash,
@@ -689,27 +781,33 @@ function DocumentPreviewCard({
   const fontMeta = FONT_FAMILY_OPTIONS.find(
     (f) => f.id === doc.pageStyle.fontFamily
   );
+  const previewBlocks = doc.blocks.slice(0, waterfall ? 6 : 3);
 
   return (
     <motion.div
-      layoutId={`card-${doc.id}`}
+      layoutId={`grid-card-${doc.id}`}
+      layout="position"
       whileHover={{ y: -3 }}
       transition={CRAFT_SPRING}
-      onClick={onOpen}
+      onClick={(e) => onOpen(e)}
       onContextMenu={onContextMenu}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onOpen();
+          onOpen(e);
         }
       }}
-      className="group relative flex flex-col overflow-hidden rounded-[14px] border border-[var(--border-card)] bg-[var(--bg-elevated)] shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-card-hover)]"
+      className={`group relative flex flex-col overflow-hidden rounded-[14px] border border-[var(--border-card)] bg-[var(--bg-elevated)] shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-card-hover)] ${
+        waterfall ? "mb-5 break-inside-avoid" : ""
+      }`}
     >
       {/* Miniature Craft Sheet Preview */}
       <div
-        className="relative h-[156px] w-full overflow-hidden border-b border-[var(--border-subtle)] p-3.5"
+        className={`relative w-full overflow-hidden border-b border-[var(--border-subtle)] p-3.5 ${
+          waterfall ? "min-h-[128px]" : "h-[156px]"
+        }`}
         style={{ background: palette.desk }}
       >
         <div
@@ -734,13 +832,19 @@ function DocumentPreviewCard({
           </div>
 
           <div className="mt-2 space-y-1.5 opacity-75">
-            {doc.blocks.slice(0, 3).map((blk) => (
+            {previewBlocks.map((blk) => (
               <p
                 key={blk.id}
                 className="line-clamp-2 text-[9.5px] leading-[1.42]"
               >
                 {blk.type === "todo"
-                  ? `${blk.content.checked ? "☑ " : "☐ "}${blk.content.text}`
+                  ? `${
+                      blk.style.todoState === "done" || blk.content.checked
+                        ? "☑ "
+                        : blk.style.todoState === "cancelled"
+                        ? "☒ "
+                        : "☐ "
+                    }${blk.content.text}`
                   : blk.type === "card"
                   ? `🗂️ ${blk.content.title ?? blk.content.text}`
                   : blk.content.text}

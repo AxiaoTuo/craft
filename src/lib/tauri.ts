@@ -2,17 +2,30 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
+  AppSettingsDto,
+  AssetDataDto,
+  AssetDto,
+  BacklinkDto,
   BlockContent,
   BlockStyleConfig,
   BlockType,
+  CreateTemplateRequest,
+  ExportPayloadDto,
   FolderNode,
   KnowledgeSpace,
   SearchBlocksResult,
   SearchMode,
   SemanticSearchResult,
+  TagSummaryDto,
+  TaskItemDto,
+  TemplateDto,
   ThemeMode,
   VectorIndexStatusDto,
 } from "@/types/block";
+
+export interface MenuActionEventPayload {
+  action: string;
+}
 
 export interface RuntimeInfo {
   appName: string;
@@ -397,4 +410,147 @@ export async function subscribeBlocksChangedEvent(
   return listen<BlocksChangedEventPayload>("db:blocks-changed", (event) => {
     onChanged(event.payload);
   });
+}
+
+export async function listenMenuAction(
+  onAction: (payload: MenuActionEventPayload) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return listen<MenuActionEventPayload>("menu:action", (event) => {
+    onAction(event.payload);
+  });
+}
+
+export async function invokeGetAppSettings(): Promise<AppSettingsDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<AppSettingsDto>("get_app_settings");
+}
+
+export async function invokeUpdateAppSettings(
+  settings: AppSettingsDto
+): Promise<AppSettingsDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<AppSettingsDto>("update_app_settings", { settings });
+}
+
+export async function invokeGetBacklinks(
+  blockId: string
+): Promise<BacklinkDto[] | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<BacklinkDto[]>("get_backlinks", { blockId });
+}
+
+export async function invokeListAllTasks(
+  spaceId: string
+): Promise<TaskItemDto[] | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<TaskItemDto[]>("list_all_tasks", { spaceId });
+}
+
+export async function invokeListAllTags(
+  spaceId: string
+): Promise<TagSummaryDto[] | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<TagSummaryDto[]>("list_all_tags", { spaceId });
+}
+
+export async function invokeListTemplates(
+  spaceId?: string | null
+): Promise<TemplateDto[] | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<TemplateDto[]>("list_templates", {
+    spaceId: spaceId ?? null,
+  });
+}
+
+export async function invokeCreateTemplate(
+  payload: CreateTemplateRequest
+): Promise<TemplateDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<TemplateDto>("create_template", { payload });
+}
+
+export async function invokeDeleteTemplate(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke<void>("delete_template", { id });
+}
+
+export async function invokeCreatePageFromTemplate(input: {
+  templateId: string;
+  spaceId: string;
+  folderId?: string | null;
+  title?: string | null;
+}): Promise<BlockRecordDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<BlockRecordDto>("create_page_from_template", {
+    templateId: input.templateId,
+    spaceId: input.spaceId,
+    folderId: input.folderId ?? null,
+    title: input.title ?? null,
+  });
+}
+
+export async function invokeSaveLocalAsset(input: {
+  spaceId: string;
+  filename: string;
+  mimeType: string;
+  base64Data: string;
+}): Promise<AssetDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<AssetDto>("save_local_asset", {
+    spaceId: input.spaceId,
+    filename: input.filename,
+    mimeType: input.mimeType,
+    base64Data: input.base64Data,
+  });
+}
+
+export async function invokeReadLocalAsset(
+  assetId: string
+): Promise<AssetDataDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<AssetDataDto>("read_local_asset", { assetId });
+}
+
+export async function invokeExportPageHtml(
+  pageId: string
+): Promise<ExportPayloadDto | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<ExportPayloadDto>("export_page_html", { pageId });
+}
+
+export async function invokeExportPageTextBundle(
+  pageId: string,
+  targetDir: string
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<string>("export_page_textbundle", { pageId, targetDir });
 }

@@ -996,6 +996,61 @@ pub fn seed_initial_workspace_if_empty(conn: &mut Connection) -> rusqlite::Resul
         },
 
         // =========================================================================
+        // Root Page 5b: Unsorted Inbox (Active root page with folder_id = NULL)
+        // =========================================================================
+        SeedBlock {
+            id: "doc-unsorted-inbox",
+            parent_id: None,
+            space_id: "space-personal",
+            folder_id: None,
+            block_type: "page",
+            rank: "a6",
+            is_deleted: 0,
+            content: json!({
+                "title": "灵感收件箱 · Unsorted Inbox",
+                "text": "灵感收件箱 · Unsorted Inbox",
+                "subtitle": "未归档至文件夹的根目录文档示例，支持快速整理或直接写作",
+                "icon": "📥",
+                "starred": false
+            }),
+            style: json!({
+                "hierarchy": "title",
+                "decoration": "none",
+                "align": "left",
+                "listStyle": "none",
+                "color": "default",
+                "pageStyle": {
+                    "fontFamily": "sans",
+                    "backdrop": "paper",
+                    "pageWidth": "standard",
+                    "showCoverBand": false,
+                    "showSubtitleMeta": true
+                }
+            }),
+        },
+        SeedBlock {
+            id: "blk-unsorted-1",
+            parent_id: Some("doc-unsorted-inbox"),
+            space_id: "space-personal",
+            folder_id: None,
+            block_type: "todo",
+            rank: "a1",
+            is_deleted: 0,
+            content: json!({
+                "text": "整理本周零散想法与 #inbox/triage 待办事项",
+                "checked": false
+            }),
+            style: json!({
+                "hierarchy": "body",
+                "decoration": "none",
+                "align": "left",
+                "listStyle": "todo",
+                "todoState": "open",
+                "color": "default"
+            }),
+        },
+
+        // =========================================================================
         // Root Page 6: Agent Space - Local MCP Server Spec
         // =========================================================================
         SeedBlock {

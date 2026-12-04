@@ -1,0 +1,161 @@
+/* ============================================================================
+   XT Craft · M3 Editor Parity Stylesheet
+   Covers: 4 Divider Line Weights, Block Indentation (1..6), Toggle Collapse,
+   Tri-State Todo Styles, 5 Card Layouts, WikiLinks, Date Badges, #tag Pills,
+   Multi-Block Selection, Find/Replace Highlights, Rich Block Surfaces, Print PDF.
+   ============================================================================ */
+
+/* 1. Divider 4 Line Weights */
+.craft-prosemirror hr.craft-divider[data-line-weight="extralight"] {
+  border-top-width: 1px;
+  border-top-color: rgba(128, 128, 136, 0.22);
+}
+
+.craft-prosemirror hr.craft-divider[data-line-weight="light"] {
+  border-top-width: 1px;
+  border-top-color: rgba(128, 128, 136, 0.42);
+}
+
+.craft-prosemirror hr.craft-divider[data-line-weight="regular"] {
+  border-top-width: 1.5px;
+  border-top-color: var(--border-strong);
+}
+
+.craft-prosemirror hr.craft-divider[data-line-weight="strong"] {
+  border-top-width: 3px;
+  border-top-color: var(--text-secondary);
+}
+
+/* 2. Block Indentation (0..6) */
+.craft-prosemirror [data-indent="1"] {
+  margin-left: 1.75rem;
+}
+.craft-prosemirror [data-indent="2"] {
+  margin-left: 3.5rem;
+}
+.craft-prosemirror [data-indent="3"] {
+  margin-left: 5.25rem;
+}
+.craft-prosemirror [data-indent="4"] {
+  margin-left: 7rem;
+}
+.craft-prosemirror [data-indent="5"] {
+  margin-left: 8.75rem;
+}
+.craft-prosemirror [data-indent="6"] {
+  margin-left: 10.5rem;
+}
+
+/* 3. Toggle Block Collapse (TipTap NodeViewContent wraps children inside a nested <div>) */
+.craft-prosemirror [data-craft-toggle="true"][data-toggle-open="false"] .craft-toggle-content > div > *:not(:first-child),
+.craft-prosemirror [data-craft-toggle="true"][data-toggle-open="false"] .craft-toggle-content > *:not(:first-child):not(div) {
+  display: none;
+}
+
+.craft-prosemirror [data-craft-toggle="true"] .craft-toggle-content > div > p:first-child {
+  font-weight: 550;
+  margin-top: 0;
+  margin-bottom: 0.15em;
+}
+
+/* 4. Tri-State Todo & Completed Task Style Preferences */
+.craft-prosemirror [data-todo-state="cancelled"] .craft-task-content {
+  text-decoration: line-through;
+  opacity: 0.45;
+}
+
+.craft-prosemirror [data-todo-state="done"][data-completed-style="strikethrough"] .craft-task-content {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+.craft-prosemirror [data-todo-state="done"][data-completed-style="faded"] .craft-task-content {
+  text-decoration: none;
+  opacity: 0.5;
+}
+
+.craft-prosemirror [data-todo-state="done"][data-completed-style="none"] .craft-task-content {
+  text-decoration: none;
+  opacity: 1;
+}
+
+/* 5. Card Block 5 Layouts */
+.craft-prosemirror [data-card-layout="subtle"] {
+  box-shadow: none;
+}
+
+/* 6. Inline Tag Pills (#tag, #parent/child) */
+.craft-prosemirror .craft-tag-pill,
+.craft-prosemirror [data-tag] {
+  display: inline;
+  border-radius: 5px;
+  padding: 0.06em 0.34em;
+  background-color: var(--craft-accent-soft);
+  color: var(--craft-accent);
+  font-weight: 500;
+  font-size: 0.94em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* 7. Multi-Block Selection Highlight */
+[data-block-selected-mode="true"] .craft-prosemirror {
+  caret-color: transparent;
+}
+
+.craft-prosemirror .craft-block-multiselect,
+.craft-prosemirror [data-craft-selected-block="true"] {
+  background-color: rgba(0, 135, 255, 0.1) !important;
+  box-shadow: inset 0 0 0 1.5px rgba(0, 135, 255, 0.42);
+  border-radius: 10px;
+}
+
+.dark .craft-prosemirror .craft-block-multiselect,
+.dark .craft-prosemirror [data-craft-selected-block="true"] {
+  background-color: rgba(46, 200, 255, 0.14) !important;
+  box-shadow: inset 0 0 0 1.5px rgba(46, 200, 255, 0.45);
+}
+
+/* 8. Find & Replace Inline Highlights */
+.craft-prosemirror .craft-find-match {
+  background-color: rgba(250, 204, 21, 0.34);
+  border-radius: 3px;
+}
+
+.craft-prosemirror .craft-find-match-active {
+  background-color: rgba(245, 158, 11, 0.62);
+  box-shadow: 0 0 0 1.5px rgba(217, 119, 6, 0.75);
+  border-radius: 3px;
+}
+
+.dark .craft-prosemirror .craft-find-match {
+  background-color: rgba(250, 204, 21, 0.25);
+}
+
+.dark .craft-prosemirror .craft-find-match-active {
+  background-color: rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 0 1.5px rgba(251, 191, 36, 0.85);
+}
+
+/* 9. TeX MathML & Mermaid Offline Sizing */
+.craft-mathml-display math {
+  font-size: 1.08em;
+}
+
+.craft-mermaid-svg svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 10. Print / PDF Export Page Break */
+@media print {
+  .craft-prosemirror [data-craft-pagebreak="true"],
+  .craft-prosemirror [data-type="pagebreak"] {
+    break-after: page;
+    page-break-after: always;
+    visibility: hidden;
+    height: 0;
+    margin: 0;
+    padding: 0;
+  }
+}

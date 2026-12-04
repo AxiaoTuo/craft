@@ -1,0 +1,16 @@
+{
+  "theme": "dark",
+  "accentColor": "#5856D6",
+  "defaultFont": "rounded",
+  "defaultPageWidth": "wide",
+  "blockSpacing": "dynamic",
+  "completedTaskStyle": "faded",
+  "showShortcutHints": false,
+  "isSidebarOpen": false,
+  "isInspectorOpen": true,
+  "dailyNoteTemplateId": "tpl-daily-note",
+  "expandedFolderIds": {
+    "folder-architecture": false,
+    "folder-custom": true
+  }
+}

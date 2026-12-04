@@ -11,6 +11,10 @@ dist-ssr/
 # Tauri / Rust
 src-tauri/target/
 src-tauri/WixTools/
+tests/e2e/rust_harness/target/
+
+# Scratch & temporary files
+.scratch/
 
 # macOS & Editor
 .DS_Store

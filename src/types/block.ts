@@ -1,6 +1,9 @@
+import type { VaultTab } from "./vault";
 import type { JSONContent } from "@tiptap/core";
 
 export type ThemeMode = "light" | "dark";
+
+export type SettingsThemeMode = "light" | "dark" | "system";
 
 export type ViewMode = "grid" | "document";
 
@@ -14,11 +17,17 @@ export type BlockType =
   | "todo"
   | "bullet"
   | "numbered"
+  | "toggle"
   | "quote"
   | "code"
   | "callout"
   | "image"
-  | "divider";
+  | "divider"
+  | "table"
+  | "equation"
+  | "mermaid"
+  | "file"
+  | "pagebreak";
 
 export type TextHierarchy =
   | "title"
@@ -28,9 +37,24 @@ export type TextHierarchy =
   | "body"
   | "caption";
 
-export type FontFamilyStyle = "sans" | "serif" | "mono";
+export type FontFamilyStyle = "sans" | "serif" | "mono" | "rounded";
 
 export type PageWidthStyle = "standard" | "wide";
+
+export type TodoState = "open" | "done" | "cancelled";
+
+export type DividerLineWeight = "extralight" | "light" | "regular" | "strong";
+
+export type CardLayoutStyle =
+  | "wide"
+  | "large"
+  | "small-right"
+  | "mini-right"
+  | "subtle";
+
+export type BlockSpacingStyle = "classic" | "dynamic";
+
+export type CompletedTaskStyle = "strikethrough" | "faded" | "none";
 
 export type PageBackdropId =
   | "default"
@@ -53,7 +77,7 @@ export type BlockDecoration = "none" | "focus" | "block";
 
 export type BlockAlignment = "left" | "center" | "right" | "justify";
 
-export type ListStyleType = "none" | "bullet" | "numbered" | "todo";
+export type ListStyleType = "none" | "bullet" | "numbered" | "todo" | "toggle";
 
 export type BlockColorId =
   | "default"
@@ -66,12 +90,30 @@ export type BlockColorId =
 
 export type ImageWidthPreset = "narrow" | "standard" | "wide";
 
+export interface TableCellData {
+  text: string;
+  align?: BlockAlignment;
+  fillColor?: string;
+  textColor?: string;
+  format?: "text" | "number" | "percent" | "currency" | "decimals";
+  formula?: string;
+}
+
+export interface TableBlockData {
+  rows: TableCellData[][];
+  hasHeaderRow: boolean;
+  hasHeaderColumn: boolean;
+  alternatingRows: boolean;
+  colWidths?: number[];
+}
+
 export interface PageStyleConfig {
   fontFamily: FontFamilyStyle;
   backdrop: PageBackdropId;
   pageWidth: PageWidthStyle;
   showCoverBand: boolean;
   showSubtitleMeta: boolean;
+  blockSpacing?: BlockSpacingStyle;
 }
 
 export interface BlockStyleConfig {
@@ -81,6 +123,19 @@ export interface BlockStyleConfig {
   listStyle: ListStyleType;
   color: BlockColorId;
   pageStyle?: PageStyleConfig;
+  todoState?: TodoState;
+  scheduleDate?: string;
+  deadlineDate?: string;
+  completedAt?: number;
+  lineWeight?: DividerLineWeight;
+  cardLayout?: CardLayoutStyle;
+  blockSpacing?: BlockSpacingStyle;
+  toggleOpen?: boolean;
+  assetId?: string;
+  fileName?: string;
+  fileSize?: number;
+  fileMime?: string;
+  tableData?: TableBlockData;
 }
 
 export interface BlockContent {
@@ -94,6 +149,10 @@ export interface BlockContent {
   inlineContent?: JSONContent[];
   secondaryText?: string;
   checked?: boolean;
+  todoState?: TodoState;
+  scheduleDate?: string;
+  deadlineDate?: string;
+  completedAt?: number;
   language?: string;
   cardBadge?: string;
   cardTheme?: CardCoverTheme;
@@ -102,6 +161,11 @@ export interface BlockContent {
   imageAlt?: string;
   imageCaption?: string;
   imageWidth?: ImageWidthPreset;
+  assetId?: string;
+  fileName?: string;
+  fileSize?: number;
+  fileMime?: string;
+  tableData?: TableBlockData;
 }
 
 /**
@@ -170,11 +234,139 @@ export interface KnowledgeSpace {
   rank?: string;
 }
 
-export type QuickNavKey = "all" | "daily" | "starred" | "trash";
+export type SidebarSection =
+  | "all"
+  | "unsorted"
+  | "daily"
+  | "calendar"
+  | "tasks"
+  | "tags"
+  | "templates"
+  | "starred"
+  | "trash";
+
+export type QuickNavKey = SidebarSection;
 
 export type SidebarSelection =
   | { kind: "quick"; key: QuickNavKey }
   | { kind: "folder"; folderId: string };
+
+export interface WorkspaceTab {
+  vault?: VaultTab;
+  id: string;
+  docId: string | null;
+  viewMode: ViewMode;
+  sidebarSection: SidebarSection;
+  folderId?: string | null;
+  title: string;
+  icon: string;
+  spaceId: string;
+}
+
+export interface AppSettingsDto {
+  theme: SettingsThemeMode;
+  accentColor: string;
+  isSidebarOpen: boolean;
+  isInspectorOpen: boolean;
+  expandedFolderIds: Record<string, boolean>;
+  defaultFont: FontFamilyStyle;
+  defaultPageWidth: PageWidthStyle;
+  completedTaskStyle: CompletedTaskStyle;
+  showShortcutHints: boolean;
+  dailyNoteTemplateId: string | null;
+  blockSpacing: BlockSpacingStyle;
+  updatedAt?: number;
+}
+
+export interface BacklinkDto {
+  id: string;
+  sourceBlockId: string;
+  sourcePageId: string;
+  sourcePageTitle: string;
+  sourcePageIcon: string;
+  targetBlockId: string;
+  linkType: string;
+  label: string;
+  snippet: string;
+  createdAt: number;
+}
+
+export interface TaskItemDto {
+  blockId: string;
+  pageId: string;
+  pageTitle: string;
+  pageIcon: string;
+  folderId: string | null;
+  spaceId: string;
+  text: string;
+  todoState: TodoState;
+  scheduleDate: string | null;
+  deadlineDate: string | null;
+  completedAt: number | null;
+  rank: string;
+  updatedAt: number;
+}
+
+export interface TagOccurrenceDto {
+  blockId: string;
+  pageId: string;
+  pageTitle: string;
+  pageIcon: string;
+  snippet: string;
+  updatedAt: number;
+}
+
+export interface TagSummaryDto {
+  tag: string;
+  parentTag: string | null;
+  count: number;
+  occurrences: TagOccurrenceDto[];
+}
+
+export interface TemplateDto {
+  id: string;
+  spaceId: string | null;
+  name: string;
+  category: string;
+  icon: string;
+  description: string;
+  contentMarkdown: string;
+  isBuiltin: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreateTemplateRequest {
+  spaceId?: string | null;
+  name: string;
+  category: string;
+  icon?: string;
+  description?: string;
+  contentMarkdown: string;
+}
+
+export interface AssetDto {
+  id: string;
+  spaceId: string;
+  filename: string;
+  mimeType: string;
+  byteSize: number;
+  relPath: string;
+  createdAt: number;
+}
+
+export interface AssetDataDto extends AssetDto {
+  base64Data: string;
+  dataUrl: string;
+}
+
+export interface ExportPayloadDto {
+  pageId: string;
+  title: string;
+  filename: string;
+  mimeType: string;
+  content: string;
+}
 
 export interface SearchHitItem {
   blockId: string;
