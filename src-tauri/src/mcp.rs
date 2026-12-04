@@ -56,6 +56,7 @@ pub struct AgentRouterContext {
     pub streamable_sessions: Arc<Mutex<HashMap<String, i64>>>,
     pub notify_tx: broadcast::Sender<String>,
     pub on_blocks_changed: Option<BlocksChangedCallback>,
+    pub vault: Option<crate::vault::VaultState>,
 }
 
 #[derive(Debug, Clone)]
@@ -333,8 +334,15 @@ pub fn build_agent_router(ctx: AgentRouterContext) -> Router {
             "/api/v1/tools/create_folder",
             post(handle_rest_create_folder_post),
         )
+        .with_state(ctx.clone())
+        .nest(
+            "/api/v1/kb",
+            crate::vault::server::kb_routes(crate::vault::server::KbServerState {
+                vault: ctx.vault,
+                config: Arc::clone(&ctx.config),
+            }),
+        )
         .layer(cors)
-        .with_state(ctx)
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -1979,6 +1987,7 @@ mod tests {
             on_blocks_changed: Some(Arc::new(move |ev| {
                 events_clone.lock().unwrap().push(ev);
             })),
+            vault: None,
         };
         (ctx, events)
     }

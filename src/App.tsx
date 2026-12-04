@@ -94,11 +94,32 @@ function dispatchEditorCommandEvent(action: string): CustomEvent<{ action: strin
 
 export async function dispatchMenuAction(action: string): Promise<boolean> {
   const st = useAppStore.getState();
-  if (activeSurface(st).kind === "vault" && (
-    ["file.new_doc", "file.new_from_template", "file.new_daily_note", "file.new_folder", "file.import_md", "file.export_md", "file.export_html", "file.export_textbundle",
-      "nav.all_docs", "nav.calendar", "nav.tasks", "nav.tags", "nav.templates"].includes(action)
-    || action.startsWith("insert.") || action.startsWith("format.") || action === "edit.group_card"
-  )) return true;
+  const surface = activeSurface(st);
+  if (surface.kind === "vault") {
+    const vaultViewByMenu: Record<string, "all-notes" | "calendar" | "tasks" | "tags" | "templates"> = {
+      "nav.all_docs": "all-notes",
+      "nav.calendar": "calendar",
+      "nav.tasks": "tasks",
+      "nav.tags": "tags",
+      "nav.templates": "templates",
+    };
+    const mappedView = vaultViewByMenu[action];
+    if (mappedView) {
+      const titles: Record<typeof mappedView, string> = {
+        "all-notes": "全部文档",
+        calendar: "时间线日历",
+        tasks: "待办与队列",
+        tags: "层级标签",
+        templates: "规范模板库",
+      };
+      st.openVaultTab(surface.vaultId, { type: "view", view: mappedView }, titles[mappedView]);
+      return true;
+    }
+    if (
+      ["file.new_doc", "file.new_from_template", "file.new_daily_note", "file.new_folder", "file.import_md", "file.export_md", "file.export_html", "file.export_textbundle"].includes(action)
+      || action.startsWith("insert.") || action.startsWith("format.") || action === "edit.group_card"
+    ) return true;
+  }
 
   switch (action) {
     case "app.settings":
@@ -457,8 +478,14 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [clearAgentSyncBanner, lastAgentSyncBanner]);
 
+  const activeTab = useAppStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
+
   // Keep SPA document.title synchronized with active page/card/view transition
   useEffect(() => {
+    if (activeTab?.vault) {
+      document.title = `${activeTab.title} | Blog-Notes`;
+      return;
+    }
     if (viewMode === "grid") {
       const sectionTitle = resolveGridSectionTitle(sidebarSelection, folders);
       document.title = `${sectionTitle} | XT Craft`;
@@ -468,7 +495,7 @@ export function App() {
     document.title = activeDoc
       ? `${activeDoc.title} | XT Craft`
       : "XT Craft";
-  }, [activeDocumentId, documents, folders, sidebarSelection, viewMode]);
+  }, [activeDocumentId, activeTab, documents, folders, sidebarSelection, viewMode]);
 
   return (
     <Tooltip.Provider delayDuration={260} skipDelayDuration={120}>

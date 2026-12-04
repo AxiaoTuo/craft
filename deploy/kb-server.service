@@ -1,0 +1,19 @@
+[Unit]
+Description=XT_Carft Blog-Notes Core Server (kb-server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/data/Blog-Notes
+ExecStart=/usr/local/bin/kb-server --vault /data/Blog-Notes --listen 0.0.0.0:27125 --config-dir /data/.kb-server
+Environment=KB_API_TOKEN=replace-with-strong-token
+Environment=KB_AI_PROVIDER=openai-compatible
+Environment=KB_AI_BASE_URL=https://api.openai.com/v1
+Environment=KB_AI_MODEL=gpt-4o-mini
+Environment=KB_GIT_AUTO_SYNC=true
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
