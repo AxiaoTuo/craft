@@ -1,9 +1,18 @@
 [package]
 name = "xt-craft"
 version = "0.1.0"
-description = "Craft Clone (macOS Local-First & Agent-Native Knowledge Base)"
+description = "XT_Carft — Blog-Notes AI Knowledge Base Client & Server"
 authors = ["XT Craft"]
 edition = "2021"
+default-run = "xt-craft"
+
+[[bin]]
+name = "xt-craft"
+path = "src/main.rs"
+
+[[bin]]
+name = "kb-server"
+path = "src/bin/kb_server.rs"
 
 [lib]
 name = "xt_craft_lib"

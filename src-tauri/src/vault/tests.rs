@@ -271,3 +271,167 @@ fn all_related_ideas_are_removed_from_pending_but_body_mentions_are_not() {
     assert_eq!(queues.ideas_to_draft.len(), 1);
     assert!(queues.ideas_to_draft[0].note_id.ends_with(&format!("{mentioned}.md")));
 }
+
+#[test]
+fn update_body_preserves_frontmatter_and_rolls_back_on_broken_link() {
+    let fixture = Fixture::new();
+    if fixture.script(&["--check"]).is_none() {
+        return;
+    }
+    let path = fixture.0.join(GOLD);
+    let original = fs::read(&path).unwrap();
+    let mut runtime = fixture.runtime();
+    let hash = index::sha(&original);
+
+    // Valid body edit succeeds and preserves YAML frontmatter keys & comments
+    let updated = writer::update_body(
+        &mut runtime,
+        VAULT_ID,
+        GOLD,
+        &hash,
+        "## 核心结论\n\n更新后的正文内容，关联 [[知识库总览-MOC]]。\n",
+    )
+    .unwrap();
+    assert!(updated["body"]
+        .as_str()
+        .unwrap()
+        .contains("更新后的正文内容"));
+    let disk_after = fs::read_to_string(&path).unwrap();
+    assert!(disk_after.contains("type: playbook"));
+    assert!(disk_after.contains("status: evergreen"));
+
+    // Body edit that introduces a broken wikilink triggers rollback
+    let hash2 = updated["contentHash"].as_str().unwrap();
+    let err = writer::update_body(
+        &mut runtime,
+        VAULT_ID,
+        GOLD,
+        hash2,
+        "这里误写了 [[不存在的断链笔记]]。\n",
+    )
+    .unwrap_err();
+    assert_eq!(err["code"], "VALIDATION_REJECTED", "{err}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), disk_after);
+}
+
+#[test]
+fn inbox_triage_propose_and_execute_moves_source_distills_card_and_updates_moc() {
+    let fixture = Fixture::new();
+    if fixture.script(&["--check"]).is_none() {
+        return;
+    }
+    let inbox_rel = "00_Inbox/2026-12-04-深度上下文工程笔记.md";
+    fs::write(
+        fixture.0.join(inbox_rel),
+        "---\ntitle: 深度上下文工程笔记\ntype: inbox\nstatus: inbox\ntags: [待整理, AI/Context]\nsummary: \"\"\ncreated: 2026-12-04\nupdated: 2026-12-04\n---\n\n## 核心要点\n\n- 控制上下文窗口噪声比单纯增大窗口更重要\n- 使用分阶段精读避免注意力漂移\n",
+    )
+    .unwrap();
+
+    let mut runtime = fixture.runtime();
+    let proposals = agent::propose_inbox_triage(&runtime, VAULT_ID, Some(vec![inbox_rel.into()])).unwrap();
+    assert_eq!(proposals.len(), 1);
+    assert_eq!(proposals[0].source_note_id, inbox_rel);
+    assert_eq!(proposals[0].generated_by, "heuristic");
+    assert!(!proposals[0].distill_cards.is_empty());
+
+    let p = &proposals[0];
+    let plan: writer::ExecuteTriagePlanInput = serde_json::from_value(json!({
+        "decisions": [{
+            "sourceNoteId": p.source_note_id,
+            "expectedHash": p.expected_hash,
+            "action": "distill_knowledge",
+            "targetFolder": "10_Sources/articles",
+            "title": "深度上下文工程笔记",
+            "summary": "拆解上下文窗口降噪与分阶段精读实践。",
+            "tags": ["AI/Context"],
+            "status": "seed",
+            "related": [],
+            "distillCards": [{
+                "enabled": true,
+                "kind": "playbook",
+                "title": "上下文窗口降噪SOP",
+                "summary": "通过分层裁剪与检索门禁控制 Agent 上下文信噪比。",
+                "tags": ["AI/Context"],
+                "mocId": "20_Knowledge/moc/知识库总览-MOC.md",
+                "bodyMarkdown": "## 核心结论\n\n- 先降噪再注入上下文。"
+            }]
+        }]
+    }))
+    .unwrap();
+
+    let result = writer::execute_triage_plan(&mut runtime, VAULT_ID, plan).unwrap();
+    assert!(!fixture.0.join(inbox_rel).exists());
+    let moved = result["movedNotes"][0].as_str().unwrap();
+    let card = result["createdCards"][0].as_str().unwrap();
+    assert!(moved.starts_with("10_Sources/articles/"));
+    assert_eq!(card, "20_Knowledge/playbooks/上下文窗口降噪SOP.md");
+    assert!(runtime.index.health.ok);
+    let moc_text = fs::read_to_string(fixture.0.join("20_Knowledge/moc/知识库总览-MOC.md")).unwrap();
+    assert!(moc_text.contains("[[上下文窗口降噪SOP]]"));
+}
+
+#[test]
+fn expand_idea_creates_dual_platform_draft_package_passing_validator() {
+    let fixture = Fixture::new();
+    if fixture.script(&["--check"]).is_none() {
+        return;
+    }
+    let mut runtime = fixture.runtime();
+    let idea_id = "40_Content/ideas/2026-12-03-编排选题.md";
+    let result = agent::expand_idea_to_package(&mut runtime, VAULT_ID, idea_id).unwrap();
+    let pkg_key = result["packageKey"].as_str().unwrap();
+    let wechat_id = result["wechatId"].as_str().unwrap();
+    let xhs_id = result["xhsId"].as_str().unwrap();
+    assert!(pkg_key.starts_with("40_Content/drafts/"));
+    assert!(fixture.0.join(wechat_id).is_file());
+    assert!(fixture.0.join(xhs_id).is_file());
+    assert!(runtime.index.health.ok);
+    assert!(runtime.index.packages.iter().any(|p| p.key == pkg_key));
+}
+
+#[tokio::test]
+async fn kb_server_enforces_auth_and_serves_snapshot_and_body_updates() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let fixture = Fixture::new();
+    if fixture.script(&["--check"]).is_none() {
+        return;
+    }
+    let state = VaultState::new_with_root(fixture.0.join(".vaults_config.json"), Some(fixture.0.clone())).unwrap();
+    let cfg = Arc::new(std::sync::RwLock::new(crate::models::McpServerConfig {
+        port: 27125,
+        api_token: "kb_test_token_123".into(),
+        auth_enabled: true,
+    }));
+    let app = server::build_standalone_kb_router(server::KbServerState {
+        vault: Some(state),
+        config: cfg,
+    });
+
+    // Unauthenticated request -> 401
+    let unauth = app
+        .clone()
+        .oneshot(Request::builder().uri("/api/v1/kb/snapshot").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+    // Authenticated snapshot -> 200 with 9 notes
+    let snap_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/kb/snapshot")
+                .header("Authorization", "Bearer kb_test_token_123")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(snap_resp.status(), StatusCode::OK);
+    let snap_bytes = axum::body::to_bytes(snap_resp.into_body(), 1024 * 1024).await.unwrap();
+    let snap: Value = serde_json::from_slice(&snap_bytes).unwrap();
+    assert_eq!(snap["zoneCounts"]["20_Knowledge"], 3);
+}

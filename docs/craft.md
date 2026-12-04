@@ -40,9 +40,9 @@
 
 ---
 
-### Blog-Notes 主编台
+### Blog-Notes AI 知识库深度融合与服务端化（v3）
 
-挂载的 Blog-Notes 以 Markdown 为唯一事实源。Rust 负责索引和写回事务，库内校验脚本负责规则裁决。阅读页复用现有 Markdown 转换器和只读 TipTap，图片和 PDF 通过 `vault://` 加载。Craft 空间继续使用 SQLite。详细契约见 [主编台设计](blog_notes_vault_design.md)。
+本项目已深度融合转型为个人 AI 知识库 **Blog-Notes** 的专属 Mac 客户端，同时提供可独立部署到 Linux 服务器的 Rust 守护进程 **`kb-server`**。知识库以六区 Markdown 文件为唯一事实源（SSOT），通过统一的 HTTP + SSE + Remote MCP 协议（或本地 Tauri IPC）驱动全部 Craft 原生界面（卡片墙、日历、任务、层级标签、模板、四合一检查器与块级编辑），并支持按六区分级读写、服务端内建 Agent 两阶段精读审批与一键双平台扩写。详细契约见 [深度融合与服务端架构设计（v3）](blog_notes_vault_design.md)。
 
 ---
 

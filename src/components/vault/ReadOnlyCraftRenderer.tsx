@@ -20,6 +20,7 @@ import { CraftTaskItem } from "@/components/editor/extensions/CraftTaskItem";
 import { CraftToggleBlock } from "@/components/editor/extensions/CraftToggleBlock";
 import { CraftDateBadge } from "@/components/editor/extensions/CraftWikiLink";
 import { blocksToTiptapDoc } from "@/lib/editorBridge";
+import { resolveVaultImageSrc } from "@/lib/vault";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "@/types/block";
 import type { VaultDetail, VaultNote } from "@/types/vault";
@@ -64,7 +65,7 @@ function readerDocument(detail: VaultDetail): JSONContent {
       if (!ref) continue;
       const start = match.index ?? 0;
       if (start > end) out.push({ ...node, text: node.text.slice(end, start) });
-      out.push({ type: "vaultWikiLink", attrs: { label: ref.name, noteId: ref.noteId, heading: ref.heading, asset: ref.asset } });
+      out.push({ type: "vaultWikiLink", attrs: { label: ref.name, noteId: ref.noteId, heading: ref.heading, asset: ref.asset ? resolveVaultImageSrc(ref.asset) : null } });
       end = start + match[0].length;
     }
     if (end < node.text.length) out.push({ ...node, text: node.text.slice(end) });
@@ -74,7 +75,13 @@ function readerDocument(detail: VaultDetail): JSONContent {
   const blocks: Block[] = detail.blocks.map((block, index) => {
     const id = `vault-${index}`;
     if (block.content.vaultImageWidth) imageWidths.set(id, block.content.vaultImageWidth);
-    const content = { ...block.content, inlineContent: block.content.inlineContent?.flatMap(rich) };
+    const content = {
+      ...block.content,
+      ...(typeof block.content.imageSrc === "string"
+        ? { imageSrc: resolveVaultImageSrc(block.content.imageSrc) }
+        : {}),
+      inlineContent: block.content.inlineContent?.flatMap(rich),
+    };
     return { ...block, content, id, parentId: null, rank: "" };
   });
   const document = blocksToTiptapDoc(blocks);
@@ -122,7 +129,7 @@ export function ReadOnlyCraftRenderer({ detail, heading, notes, onOpen }: {
       event.preventDefault();
       if (target.dataset.noteId === detail.note.id && target.dataset.heading) scrollVaultHeading(area.current, target.dataset.heading);
       else if (target.dataset.noteId) onOpen(target.dataset.noteId, event.metaKey, target.dataset.heading);
-      else if (target.dataset.asset?.startsWith("vault://localhost/")) window.open(target.dataset.asset, "_blank", "noopener");
+      else if (target.dataset.asset) window.open(resolveVaultImageSrc(target.dataset.asset), "_blank", "noopener");
     }} onMouseOver={(event) => {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-vault-link]") : null;
       const note = notes.find((candidate) => candidate.id === target?.dataset.noteId);

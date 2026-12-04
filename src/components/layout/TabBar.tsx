@@ -1,4 +1,6 @@
-import { Lock } from "lucide-react";
+import { LayoutDashboard, Lock, PenLine } from "lucide-react";
+import { getVaultZoneEditPolicy } from "@/lib/vaultWorkspaceBridge";
+import { useVaultStore } from "@/store/useVaultStore";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, RotateCcw, X } from "lucide-react";
@@ -137,7 +139,28 @@ export function TabBar() {
                   className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5 text-left"
                 >
                   <span className="shrink-0 text-[12.5px] leading-none">
-                    {tab.vault ? <Lock aria-label="只读" size={12} /> : tab.icon}
+                    {tab.vault ? (
+                      tab.vault.target.type === "view" ? (
+                        <LayoutDashboard size={12} />
+                      ) : (() => {
+                        const targetNoteId = tab.vault.target.noteId;
+                        const note = useVaultStore
+                          .getState()
+                          .snapshot?.notes.find((n) => n.id === targetNoteId);
+                        const editable = note
+                          ? getVaultZoneEditPolicy(note).editableByDefault
+                          : targetNoteId.startsWith("30_Me/") ||
+                            targetNoteId.startsWith("40_Content/ideas/") ||
+                            targetNoteId.startsWith("40_Content/drafts/");
+                        return editable ? (
+                          <PenLine aria-label="可编辑" size={12} />
+                        ) : (
+                          <Lock aria-label="默认只读" size={12} />
+                        );
+                      })()
+                    ) : (
+                      tab.icon
+                    )}
                   </span>
                   <span className="truncate">{tab.title}</span>
                 </button>

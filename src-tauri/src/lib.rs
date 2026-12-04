@@ -6,7 +6,7 @@ pub mod models;
 pub mod rank;
 pub mod seed;
 pub mod vector;
-mod vault;
+pub mod vault;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
@@ -461,11 +461,21 @@ pub fn run() {
             vault::get_vault_note_detail,
             vault::search_vault,
             vault::update_vault_frontmatter,
+            vault::update_vault_note_body,
             vault::create_vault_derived_note,
+            vault::create_vault_draft_package,
             vault::mark_package_published,
+            vault::propose_vault_inbox_triage,
+            vault::execute_vault_inbox_triage,
+            vault::expand_vault_idea_package,
+            vault::save_vault_extracted_capture,
+            vault::get_vault_agent_config,
+            vault::set_vault_agent_config,
+            vault::sync_vault_git,
             vault::runner::get_vault_tool_paths,
             vault::runner::set_vault_tool_paths,
             vault::runner::quick_capture_to_inbox,
+            vault::runner::extract_vault_capture_local,
             vault::runner::cancel_vault_capture,
             vault::list_external_editors,
             vault::open_vault_path_external,
@@ -549,6 +559,8 @@ pub fn run() {
                 }
             };
 
+            let vault = vault::VaultState::new(app_data_dir.join("vaults_config.json"));
+
             if let Some((std_listener, bound_port)) = maybe_listener {
                 let app_handle = app.handle().clone();
                 let emitter: BlocksChangedCallback = Arc::new(move |payload| {
@@ -563,6 +575,7 @@ pub fn run() {
                     streamable_sessions: Arc::new(Mutex::new(HashMap::new())),
                     notify_tx,
                     on_blocks_changed: Some(emitter),
+                    vault: Some(vault.clone()),
                 };
                 let router = build_agent_router(router_ctx);
 
@@ -570,7 +583,7 @@ pub fn run() {
                     match tokio::net::TcpListener::from_std(std_listener) {
                         Ok(tokio_listener) => {
                             eprintln!(
-                                "[XT Craft MCP] Local Agent Server listening on http://127.0.0.1:{bound_port} (/mcp, /sse, /api/v1)"
+                                "[XT Craft MCP] Local Agent Server listening on http://127.0.0.1:{bound_port} (/mcp, /sse, /api/v1, /api/v1/kb)"
                             );
                             if let Err(err) = axum::serve(tokio_listener, router).await {
                                 eprintln!("[XT Craft MCP] Server stopped: {err}");
@@ -585,7 +598,6 @@ pub fn run() {
                 });
             }
 
-            let vault = vault::VaultState::new(app_data_dir.join("vaults_config.json"));
             app.manage(vault.clone());
             vault.start(app.handle().clone());
             app.manage(db_state);

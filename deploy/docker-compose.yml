@@ -1,0 +1,22 @@
+services:
+  kb-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: xt-kb-server
+    restart: unless-stopped
+    ports:
+      - "27125:27125"
+    environment:
+      - KB_LISTEN_ADDR=0.0.0.0:27125
+      - KB_VAULT_ROOT=/data/Blog-Notes
+      - KB_CONFIG_DIR=/data/.kb-server
+      - KB_API_TOKEN=${KB_API_TOKEN:-change-me-strong-token}
+      - KB_AI_PROVIDER=${KB_AI_PROVIDER:-openai-compatible}
+      - KB_AI_BASE_URL=${KB_AI_BASE_URL:-https://api.openai.com/v1}
+      - KB_AI_API_KEY=${KB_AI_API_KEY:-}
+      - KB_AI_MODEL=${KB_AI_MODEL:-gpt-4o-mini}
+      - KB_GIT_AUTO_SYNC=${KB_GIT_AUTO_SYNC:-false}
+    volumes:
+      - ${BLOG_NOTES_PATH:-/data/Blog-Notes}:/data/Blog-Notes
+      - ${KB_CONFIG_PATH:-/data/.kb-server}:/data/.kb-server
