@@ -1,4 +1,6 @@
-import { Lock } from "lucide-react";
+import { LayoutDashboard, Lock, PenLine } from "lucide-react";
+import { getVaultZoneEditPolicy } from "@/lib/vaultWorkspaceBridge";
+import { useVaultStore } from "@/store/useVaultStore";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { AnimatePresence, motion } from "framer-motion";
 import { Plus, RotateCcw, X } from "lucide-react";
@@ -7,8 +9,8 @@ import {
   type CraftContextMenuItem,
 } from "@/hooks/useContextMenu";
 import { CRAFT_SNAPPY_SPRING } from "@/lib/motion";
-import { useAppStore } from "@/store/useAppStore";
-import type { WorkspaceTab } from "@/types/block";
+import { useShellStore } from "@/store/useShellStore";
+import type { ShellTab } from "@/store/useShellStore";
 
 export function resolveTabIndexForShortcut(
   key: string,
@@ -25,7 +27,7 @@ export function resolveTabIndexForShortcut(
 }
 
 export function getAdjacentTabId(
-  tabs: WorkspaceTab[],
+  tabs: ShellTab[],
   activeTabId: string | null,
   direction: 1 | -1
 ): string | null {
@@ -41,20 +43,21 @@ export function getAdjacentTabId(
 }
 
 export function TabBar() {
-  const focusMode = useAppStore((s) => s.focusMode);
-  const tabs = useAppStore((s) => s.tabs);
-  const activeTabId = useAppStore((s) => s.activeTabId);
-  const closedTabs = useAppStore((s) => s.closedTabs);
-  const openTab = useAppStore((s) => s.openTab);
-  const switchTab = useAppStore((s) => s.switchTab);
-  const closeTab = useAppStore((s) => s.closeTab);
-  const reopenClosedTab = useAppStore((s) => s.reopenClosedTab);
+  const focusMode = useShellStore((s) => s.focusMode);
+  const tabs = useShellStore((s) => s.tabs);
+  const activeTabId = useShellStore((s) => s.activeTabId);
+  const closedTabs = useShellStore((s) => s.closedTabs);
+  const openTab = useShellStore((s) => s.openVaultTab);
+  const vaultId = useVaultStore((s) => s.mount?.id);
+  const switchTab = useShellStore((s) => s.switchTab);
+  const closeTab = useShellStore((s) => s.closeTab);
+  const reopenClosedTab = useShellStore((s) => s.reopenClosedTab);
 
   if (focusMode) {
     return null;
   }
 
-  const handleTabContextMenu = (e: React.MouseEvent, tab: WorkspaceTab) => {
+  const handleTabContextMenu = (e: React.MouseEvent, tab: ShellTab) => {
     const otherTabs = tabs.filter((t) => t.id !== tab.id);
     const items: CraftContextMenuItem[] = [
       {
@@ -137,7 +140,25 @@ export function TabBar() {
                   className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5 text-left"
                 >
                   <span className="shrink-0 text-[12.5px] leading-none">
-                    {tab.vault ? <Lock aria-label="只读" size={12} /> : tab.icon}
+                    {tab.vault.target.type === "view" ? (
+                        <LayoutDashboard size={12} />
+                      ) : (() => {
+                        const targetNoteId = tab.vault.target.noteId;
+                        const note = useVaultStore
+                          .getState()
+                          .snapshot?.notes.find((n) => n.id === targetNoteId);
+                        const fallbackNote = {
+                          id: targetNoteId,
+                          zone: targetNoteId.split("/")[0] ?? "",
+                          subZone: targetNoteId.split("/")[1] ?? "",
+                        };
+                        const editable = getVaultZoneEditPolicy(note ?? fallbackNote).editableByDefault;
+                        return editable ? (
+                          <PenLine aria-label="可编辑" size={12} />
+                        ) : (
+                          <Lock aria-label="默认只读" size={12} />
+                        );
+                      })()}
                   </span>
                   <span className="truncate">{tab.title}</span>
                 </button>
@@ -193,13 +214,10 @@ export function TabBar() {
             <button
               type="button"
               aria-label="新建标签页 (⌘T)"
-              onClick={() =>
-                openTab({
-                  viewMode: "grid",
-                  docId: null,
-                  sidebarSection: "all",
-                })
-              }
+              disabled={!vaultId}
+              onClick={() => {
+                if (vaultId) openTab(vaultId, { type: "view", view: "desk" }, "主编台", false, true);
+              }}
               className="flex h-6 w-6 items-center justify-center rounded-[6px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-control-hover)] hover:text-[var(--text-primary)]"
             >
               <Plus className="h-3.5 w-3.5 stroke-[2]" />

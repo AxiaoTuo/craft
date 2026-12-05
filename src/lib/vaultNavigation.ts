@@ -2,11 +2,15 @@ import type { VaultViewKind } from "@/types/vault";
 
 export const vaultViews: Record<VaultViewKind, string> = {
   desk: "主编台",
+  "all-notes": "全部文档",
   studio: "观点与产出",
+  calendar: "时间线日历",
+  tasks: "待办与队列",
+  tags: "层级标签",
+  templates: "规范模板库",
   lineage: "血缘流",
   network: "主题网络",
   knowledge: "知识矩阵",
-  tags: "层级标签",
 };
 
 const folderNames = new Map([

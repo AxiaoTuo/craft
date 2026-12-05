@@ -3,10 +3,6 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BRIDGE_INIT_SCRIPT_PATH = path.join(__dirname, "tauri_bridge_init.js");
 
 function parseRevisionSuffix(dirName, prefix) {
   const rest = dirName.slice(prefix.length);
@@ -218,146 +214,81 @@ export class CdpBrowser {
     });
   }
 
-  static async launch({
-    bridgeUrl = "",
-    windowLabel = "main",
-    windowSize = "1340,850",
-    timeoutMs = 15000,
-  } = {}) {
+  static async launch({ windowSize = "1340,850" } = {}) {
     const chromeBin = findChromeBinary();
     const userDataDir = await fsp.mkdtemp(path.join(os.tmpdir(), "xt-e2e-chrome-"));
-
-    const args = [
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-gpu",
-      "--remote-debugging-port=0",
-      `--window-size=${windowSize}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-background-networking",
-      "--disable-dev-shm-usage",
-      `--user-data-dir=${userDataDir}`,
-      "about:blank",
-    ];
-
-    const child = spawn(chromeBin, args, {
-      stdio: ["ignore", "ignore", "pipe"],
+    const child = spawn(chromeBin, [
+      "--headless=new", "--no-sandbox", "--disable-gpu", "--remote-debugging-pipe",
+      `--window-size=${windowSize}`, "--no-first-run", "--no-default-browser-check",
+      "--disable-background-networking", "--disable-crash-reporter",
+      ...(process.env.XT_E2E_CHROME_SINGLE_PROCESS === "1" ? ["--single-process", "--in-process-gpu"] : []),
+      `--user-data-dir=${userDataDir}`, "about:blank",
+    ], { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+    let sessionId;
+    let pending = Buffer.alloc(0);
+    let listener;
+    const transport = {
+      addEventListener(_event, callback) { listener = callback; },
+      send(data) {
+        const message = JSON.parse(data);
+        if (sessionId) message.sessionId = sessionId;
+        child.stdio[3].write(JSON.stringify(message) + "\0");
+      },
+      close() { child.stdio[3].end(); },
+    };
+    child.stdio[3].on("error", () => {});
+    child.stdio[4].on("data", (chunk) => {
+      pending = Buffer.concat([pending, chunk]);
+      for (let end = pending.indexOf(0); end >= 0; end = pending.indexOf(0)) {
+        const data = pending.subarray(0, end).toString("utf-8");
+        pending = pending.subarray(end + 1);
+        listener?.({ data });
+      }
     });
-
-    let stderrBuffer = "";
-    let browserWsUrl = null;
+    let stderr = "";
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    const browser = new CdpBrowser({ child, userDataDir, ws: transport });
+    const failed = new Promise((_, reject) => {
+      child.once("error", reject);
+      child.once("exit", (code, signal) => reject(new Error(`Chrome exited (${code}, ${signal}): ${stderr}`)));
+    });
     try {
-      browserWsUrl = await new Promise((resolve, reject) => {
-        const deadline = Date.now() + timeoutMs;
-        let settled = false;
-
-        const finish = (err, val) => {
-          if (settled) return;
-          settled = true;
-          clearInterval(pollTimer);
-          clearTimeout(timeoutTimer);
-          if (err) reject(err);
-          else resolve(val);
-        };
-
-        const timeoutTimer = setTimeout(() => {
-          finish(new Error(`Timed out waiting for Chrome DevTools port. Stderr:\n${stderrBuffer}`));
-        }, timeoutMs);
-
-        child.once("error", (err) => finish(err));
-        child.once("exit", (code, sig) => {
-          finish(new Error(`Chrome exited prematurely (code=${code}, sig=${sig}). Stderr:\n${stderrBuffer}`));
-        });
-
-        child.stderr.on("data", (chunk) => {
-          stderrBuffer += chunk.toString("utf8");
-          const match = stderrBuffer.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-          if (match) {
-            finish(null, match[1]);
-          }
-        });
-
-        const activePortFile = path.join(userDataDir, "DevToolsActivePort");
-        const pollTimer = setInterval(async () => {
-          if (Date.now() > deadline) return;
-          try {
-            const raw = await fsp.readFile(activePortFile, "utf8");
-            const lines = raw.trim().split(/\r?\n/);
-            if (lines.length >= 2 && /^\d+$/.test(lines[0])) {
-              finish(null, `ws://127.0.0.1:${lines[0]}${lines[1].trim()}`);
-            }
-          } catch {
-            // file not ready yet
-          }
-        }, 50);
-      });
-
-      const parsedWs = new URL(browserWsUrl);
-      const listRes = await fetch(`http://127.0.0.1:${parsedWs.port}/json/list`);
-      if (!listRes.ok) {
-        throw new Error(`Failed to fetch /json/list: ${listRes.status}`);
-      }
-      let targets = await listRes.json();
-      let pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-      if (!pageTarget) {
-        const newRes = await fetch(`http://127.0.0.1:${parsedWs.port}/json/new?about:blank`, {
-          method: "PUT",
-        });
-        if (!newRes.ok) {
-          throw new Error(`Failed to open new CDP target: ${newRes.status}`);
-        }
-        pageTarget = await newRes.json();
-      }
-
-      const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("WebSocket connect timeout")), timeoutMs);
-        ws.addEventListener(
-          "open",
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true }
-        );
-        ws.addEventListener(
-          "error",
-          (err) => {
-            clearTimeout(timer);
-            reject(new Error(`WebSocket error: ${err?.message || "connection failed"}`));
-          },
-          { once: true }
-        );
-      });
-
-      const browser = new CdpBrowser({ child, userDataDir, ws, bridgeUrl });
-      await browser.send("Page.enable");
-      await browser.send("Runtime.enable");
-      await browser.send("DOM.enable");
-
-      if (bridgeUrl) {
-        const initScript = await fsp.readFile(BRIDGE_INIT_SCRIPT_PATH, "utf8");
-        const cfgPrelude = `window.__E2E_TAURI_CONFIG__ = ${JSON.stringify({
-          bridgeUrl,
-          windowLabel,
-          platform: "macos",
-        })};\n`;
-        await browser.send("Page.addScriptToEvaluateOnNewDocument", {
-          source: cfgPrelude + initScript,
-        });
-      }
-
+      const getTarget = async () => {
+        const { targetInfos } = await browser.send("Target.getTargets");
+        const target = targetInfos.find(({ type }) => type === "page");
+        const targetId = target?.targetId ?? (await browser.send("Target.createTarget", { url: "about:blank" })).targetId;
+        const session = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+        sessionId = session.sessionId;
+      };
+      await Promise.race([getTarget(), failed]);
+      await Promise.all([browser.send("Page.enable"), browser.send("Runtime.enable"), browser.send("DOM.enable")]);
       return browser;
-    } catch (err) {
-      try {
-        child.kill("SIGKILL");
-      } catch {
-        // ignore
-      }
-      await fsp.rm(userDataDir, { recursive: true, force: true }).catch(() => {});
-      throw err;
+    } catch (error) {
+      await browser.close();
+      throw error;
     }
+  }
+
+  async serveBuild() {
+    const origin = "http://localhost";
+    const root = new URL("../../../dist/", import.meta.url);
+    const types = { ".js": "application/javascript", ".css": "text/css", ".html": "text/html" };
+    this._eventListeners.set("Fetch.requestPaused", new Set([async ({ requestId, request }) => {
+      try {
+        const target = new URL(request.url);
+        const file = target.pathname === "/" ? "index.html" : target.pathname.slice(1);
+        const body = await fsp.readFile(new URL(file, root));
+        await this.send("Fetch.fulfillRequest", {
+          requestId, responseCode: 200,
+          responseHeaders: [{ name: "Content-Type", value: types[path.extname(file)] ?? "application/octet-stream" }],
+          body: body.toString("base64"),
+        });
+      } catch {
+        await this.send("Fetch.fulfillRequest", { requestId, responseCode: 404, body: "" }).catch(() => {});
+      }
+    }]));
+    await this.send("Fetch.enable", { patterns: [{ urlPattern: `${origin}/*` }] });
+    return origin;
   }
 
   send(method, params = {}, timeoutMs = 15000) {
@@ -456,11 +387,15 @@ export class CdpBrowser {
   async click(selector, { timeoutMs = 10000 } = {}) {
     await this.waitForSelector(selector, { timeoutMs, visible: true });
     const selJson = JSON.stringify(selector);
+    await this.eval(`document.querySelector(${selJson})?.scrollIntoView({ block: "center", inline: "center" })`);
+    await this.waitForFunction(`(() => {
+      const element = document.querySelector(${selJson});
+      if (!element) return false;
+      const area = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(area.left + area.width / 2, area.top + area.height / 2));
+    })()`, { timeoutMs });
     const box = await this.eval(`(() => {
-      const el = document.querySelector(${selJson});
-      if (!el) return null;
-      el.scrollIntoView({ block: "center", inline: "center" });
-      const r = el.getBoundingClientRect();
+      const r = document.querySelector(${selJson}).getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
     })()`);
     if (!box || box.w <= 0 || box.h <= 0) {
@@ -485,6 +420,11 @@ export class CdpBrowser {
       button: "left",
       clickCount: 1,
     });
+  }
+
+  async activate(selector) {
+    await this.waitForSelector(selector, { visible: true });
+    return this.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
   }
 
   async type(text, { selector } = {}) {
