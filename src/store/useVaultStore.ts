@@ -1,9 +1,5 @@
 import { create } from "zustand";
 import {
-  loadCachedVaultSnapshot,
-  loadVaultConnectionConfig,
-  saveVaultConnectionConfig,
-  useRemoteProtocol,
   vaultApi,
   vaultError,
   vaultWrites,
@@ -12,13 +8,11 @@ import type {
   MountedVault,
   UpdateVaultAgentConfigInput,
   VaultAgentConfigDto,
-  VaultConnectionConfig,
   VaultSnapshot,
 } from "@/types/vault";
 
 type VaultState = {
-  connection: VaultConnectionConfig;
-  isOfflineCache: boolean;
+  mountReady: boolean;
   mount: MountedVault | null;
   snapshot: VaultSnapshot | null;
   agentConfig: VaultAgentConfigDto | null;
@@ -35,7 +29,6 @@ type VaultState = {
   bind: (path: string) => Promise<MountedVault>;
   unbind: () => Promise<void>;
   refreshHealth: () => Promise<void>;
-  setConnection: (next: VaultConnectionConfig) => Promise<MountedVault | null>;
   loadAgentConfig: () => Promise<VaultAgentConfigDto | null>;
   saveAgentConfig: (patch: UpdateVaultAgentConfigInput) => Promise<VaultAgentConfigDto>;
   syncGit: (action: "status" | "pull" | "sync") => Promise<string>;
@@ -56,8 +49,7 @@ export function updateVaultExploration(update: Partial<VaultState["exploration"]
 }
 
 export const useVaultStore = create<VaultState>((set, get) => ({
-  connection: loadVaultConnectionConfig(),
-  isOfflineCache: false,
+  mountReady: false,
   mount: null,
   snapshot: null,
   agentConfig: null,
@@ -68,23 +60,11 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     try {
       const [mount] = await vaultApi.mounts();
       if (revision === ticket) {
-        set({ mount: mount ?? null, error: null, isOfflineCache: false });
+        set({ mountReady: true, mount: mount ?? null, error: null });
       }
       return mount ?? null;
     } catch (error) {
-      if (useRemoteProtocol()) {
-        const cached = loadCachedVaultSnapshot();
-        if (cached && revision === ticket) {
-          set({
-            mount: cached.vault,
-            snapshot: cached,
-            isOfflineCache: true,
-            error: null,
-          });
-          return cached.vault;
-        }
-      }
-      if (revision === ticket) set({ error: vaultError(error) });
+      if (revision === ticket) set({ mountReady: true, error: vaultError(error) });
       return null;
     }
   },
@@ -94,16 +74,9 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     try {
       const snapshot = await vaultApi.snapshot(vaultId);
       if (revision === ticket) {
-        set({ snapshot, mount: snapshot.vault, error: null, isOfflineCache: false });
+        set({ snapshot, mount: snapshot.vault, error: null });
       }
     } catch (error) {
-      if (useRemoteProtocol()) {
-        const cached = loadCachedVaultSnapshot();
-        if (cached && cached.vault.id === vaultId && revision === ticket) {
-          set({ snapshot: cached, isOfflineCache: true, error: null });
-          return;
-        }
-      }
       if (revision === ticket) set({ error: vaultError(error) });
     }
   },
@@ -113,7 +86,6 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     set({
       mount: snapshot.vault,
       snapshot,
-      isOfflineCache: false,
       error: null,
       exploration: initialExploration,
     });
@@ -127,7 +99,6 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     set({
       mount: null,
       snapshot: null,
-      isOfflineCache: false,
       error: null,
       exploration: initialExploration,
     });
@@ -137,25 +108,6 @@ export const useVaultStore = create<VaultState>((set, get) => ({
     if (!mount) return;
     await vaultApi.health(mount.id, true);
     await get().reload(mount.id);
-  },
-  async setConnection(next) {
-    saveVaultConnectionConfig(next);
-    ++revision;
-    set({
-      connection: next,
-      mount: null,
-      snapshot: null,
-      agentConfig: null,
-      isOfflineCache: false,
-      error: null,
-      exploration: initialExploration,
-    });
-    const mount = await get().loadMount();
-    if (mount) {
-      await get().reload(mount.id);
-      void get().loadAgentConfig();
-    }
-    return mount;
   },
   async loadAgentConfig() {
     try {

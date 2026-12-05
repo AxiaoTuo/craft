@@ -3,12 +3,15 @@ import { motion } from "framer-motion";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { CRAFT_SPRING } from "@/lib/motion";
-import { copyTextToClipboard } from "@/lib/persistence";
-import { useAppStore } from "@/store/useAppStore";
+import { copyTextToClipboard } from "@/lib/browserFiles";
+import { splitTags } from "@/lib/vaultWorkspaceBridge";
+import { useShellStore } from "@/store/useShellStore";
+
+export { splitTags };
 
 export async function copyInstruction(prompt: string) {
   const ok = await copyTextToClipboard(prompt);
-  useAppStore.getState().showToast(ok ? "Agent 指令已复制" : "复制失败");
+  useShellStore.getState().showToast(ok ? "Agent 指令已复制" : "复制失败");
 }
 
 export function VaultDialog({
@@ -47,8 +50,4 @@ export function VaultDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
-}
-
-export function splitTags(values: string) {
-  return [...new Set(values.split(/[,，\n]/u).map((tag) => tag.trim()).filter(Boolean))];
 }

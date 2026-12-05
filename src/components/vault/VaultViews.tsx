@@ -18,10 +18,11 @@ import { vaultError, vaultWrites } from "@/lib/vault";
 import { vaultFolderName } from "@/lib/vaultNavigation";
 import {
   buildVaultCalendarIndex,
+  isVaultCatalogNote,
   projectVaultSnapshotToWorkspace,
   VAULT_STANDARD_TEMPLATES,
 } from "@/lib/vaultWorkspaceBridge";
-import { useAppStore } from "@/store/useAppStore";
+import { useShellStore } from "@/store/useShellStore";
 import { useVaultStore } from "@/store/useVaultStore";
 import type { VaultSnapshot } from "@/types/vault";
 import type { VaultAction } from "./VaultActions";
@@ -63,7 +64,7 @@ export function VaultAllNotesView({
   const [zone, setZone] = useState<string>("all");
   const [status, setStatus] = useState<string>("all");
   const [query, setQuery] = useState("");
-  const all = snapshot.notes.filter((n) => n.id !== "90_System/catalog.md");
+  const all = snapshot.notes.filter((n) => !isVaultCatalogNote(n));
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return all
@@ -281,10 +282,10 @@ export function VaultTasksView({
     try {
       const res = await vaultWrites.expandIdea(snapshot.vault.id, noteId);
       await useVaultStore.getState().reload(snapshot.vault.id);
-      useAppStore.getState().showToast("双平台草稿包已生成");
+      useShellStore.getState().showToast("双平台草稿包已生成");
       open(res.wechatId);
     } catch (err: unknown) {
-      useAppStore.getState().showToast(vaultError(err));
+      useShellStore.getState().showToast(vaultError(err));
     } finally {
       setBusyId(null);
     }
@@ -436,7 +437,7 @@ export function VaultTagWorkspaceView({
     () =>
       snapshot.notes.filter(
         (n) =>
-          n.id !== "90_System/catalog.md" &&
+          !isVaultCatalogNote(n) &&
           selectedTag &&
           n.tags.some((t) => t === selectedTag || t.startsWith(`${selectedTag}/`))
       ),

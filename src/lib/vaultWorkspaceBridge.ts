@@ -90,11 +90,17 @@ export const VAULT_STANDARD_TEMPLATES: readonly VaultTemplateCard[] = [
   },
 ];
 
+export const VAULT_CATALOG_NOTE_ID = "90_System/catalog.md" as const;
+
+export function isVaultCatalogNote(note: Pick<VaultNote, "id">): boolean {
+  return note.id === VAULT_CATALOG_NOTE_ID;
+}
+
 export function getVaultZoneEditPolicy(
   note: Pick<VaultNote, "id" | "zone" | "subZone">
 ): VaultZoneEditPolicy {
   if (
-    note.id === "90_System/catalog.md" ||
+    isVaultCatalogNote(note) ||
     note.id === "AGENTS.md" ||
     note.id === "CLAUDE.md" ||
     note.id.startsWith("90_System/templates/")
@@ -144,7 +150,7 @@ export function buildVaultCalendarIndex(notes: VaultNote[]): Map<string, VaultCa
     typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value);
 
   for (const note of notes) {
-    if (note.id === "90_System/catalog.md") continue;
+    if (isVaultCatalogNote(note)) continue;
     if (validDate(note.created)) {
       ensure(note.created).created.push(note);
     }
@@ -164,7 +170,7 @@ export function projectVaultSnapshotToWorkspace(snapshot: VaultSnapshot): {
   tasks: VaultProjectedTask[];
   templates: readonly VaultTemplateCard[];
 } {
-  const contentNotes = snapshot.notes.filter((note) => note.id !== "90_System/catalog.md");
+  const contentNotes = snapshot.notes.filter((note) => !isVaultCatalogNote(note));
   const byId = new Map(snapshot.notes.map((n) => [n.id, n]));
   const byPkg = new Map(snapshot.packages.map((p) => [p.key, p]));
 
@@ -205,4 +211,12 @@ export function projectVaultSnapshotToWorkspace(snapshot: VaultSnapshot): {
     tasks,
     templates: VAULT_STANDARD_TEMPLATES,
   };
+}
+
+export function splitTags(values: string): string[] {
+  return [...new Set(values.split(/[,，\n]/u).map((tag) => tag.trim()).filter(Boolean))];
+}
+
+export function normalizeVaultBody(body: string): string {
+  return body.replace(/^\r?\n/u, "");
 }

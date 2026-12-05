@@ -3,15 +3,13 @@ import { motion } from "framer-motion";
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   CalendarDays,
   CheckSquare,
-  ChevronRight,
-  Cloud,
   HardDrive,
   LayoutDashboard,
   LayoutGrid,
   LayoutTemplate,
+  Plug,
   Network,
   PanelLeft,
   PanelRight,
@@ -23,9 +21,9 @@ import {
 import { useEffect, useState } from "react";
 import { CRAFT_SPRING } from "@/lib/motion";
 import { isTauriRuntime } from "@/lib/tauri";
-import { useRemoteProtocol, vaultApi, vaultError, vaultEventsUrl } from "@/lib/vault";
+import { vaultApi, vaultError } from "@/lib/vault";
 import { vaultFolderName, vaultViews, vaultViewTitle } from "@/lib/vaultNavigation";
-import { useAppStore } from "@/store/useAppStore";
+import { useShellStore } from "@/store/useShellStore";
 import { subscribeVaultCapture } from "@/store/useVaultCapture";
 import { useVaultStore } from "@/store/useVaultStore";
 import type { VaultSearchHit, VaultTab, VaultViewKind } from "@/types/vault";
@@ -46,29 +44,23 @@ import {
 import "@/styles/vault.css";
 
 function openView(vaultId: string, view: VaultViewKind, filter?: string) {
-  useAppStore.getState().openVaultTab(vaultId, { type: "view", view, filter }, vaultViewTitle(view, filter));
+  useShellStore.getState().openVaultTab(vaultId, { type: "view", view, filter }, vaultViewTitle(view, filter));
 }
 
 function ensureDefaultVaultTab(vaultId: string) {
-  const app = useAppStore.getState();
-  const hasVaultTab = app.tabs.some((tab) => tab.vault?.vaultId === vaultId);
-  const currentTab = app.tabs.find((tab) => tab.id === app.activeTabId);
-  if (!hasVaultTab || (!currentTab?.vault && !app.activeDocumentId)) {
+  const app = useShellStore.getState();
+  if (!app.tabs.some((tab) => tab.vault.vaultId === vaultId)) {
     app.openVaultTab(vaultId, { type: "view", view: "desk" }, "主编台");
   }
 }
 
 export function useVaultBootstrap() {
-  const connectionMode = useVaultStore((s) => s.connection.mode);
-  const serverUrl = useVaultStore((s) => s.connection.serverUrl);
-  const apiToken = useVaultStore((s) => s.connection.apiToken);
-
   useEffect(() => {
     let active = true;
     const stopCapture = subscribeVaultCapture();
 
     let stopTauriListen: (() => void) | null = null;
-    if (isTauriRuntime() && !useRemoteProtocol()) {
+    if (isTauriRuntime()) {
       void listen<{ vaultId: string }>("vault:changed", ({ payload }) => {
         const store = useVaultStore.getState();
         if (active && store.mount?.id === payload.vaultId) void store.reload(payload.vaultId);
@@ -78,23 +70,6 @@ export function useVaultBootstrap() {
           else unlisten();
         })
         .catch(() => undefined);
-    }
-
-    let eventSource: EventSource | null = null;
-    const sseUrl = vaultEventsUrl();
-    if (sseUrl && typeof EventSource !== "undefined") {
-      eventSource = new EventSource(sseUrl);
-      eventSource.addEventListener("vault:changed", (event) => {
-        try {
-          const payload = JSON.parse((event as MessageEvent<string>).data) as { vaultId?: string };
-          const store = useVaultStore.getState();
-          if (active && store.mount && (!payload.vaultId || store.mount.id === payload.vaultId)) {
-            void store.reload(store.mount.id);
-          }
-        } catch {
-          // Ignore malformed SSE payload
-        }
-      });
     }
 
     void useVaultStore
@@ -112,33 +87,13 @@ export function useVaultBootstrap() {
       active = false;
       stopCapture();
       stopTauriListen?.();
-      eventSource?.close();
     };
-  }, [connectionMode, serverUrl, apiToken]);
-}
-
-export function VaultSwitchEntry() {
-  const mount = useVaultStore((state) => state.mount);
-  const [settings, setSettings] = useState(false);
-  return (
-    <div className="vault-entry">
-      <button onClick={() => (mount ? openView(mount.id, "desk") : setSettings(true))}>
-        <span className="vault-kb">KB</span>Blog-Notes
-      </button>
-      <button aria-label="Blog-Notes 设置" onClick={() => setSettings(true)}>
-        <Settings2 size={15} />
-      </button>
-      {settings && <VaultMountDialog close={() => setSettings(false)} />}
-    </div>
-  );
+  }, []);
 }
 
 export function VaultSidebar({ tab }: { tab: VaultTab }) {
   const state = useVaultStore((store) => store.snapshot);
-  const connection = useVaultStore((store) => store.connection);
-  const isOffline = useVaultStore((store) => store.isOfflineCache);
-  const spaces = useAppStore((store) => store.spaces);
-  const shown = useAppStore((store) => store.isSidebarOpen && !store.focusMode);
+  const shown = useShellStore((store) => store.isSidebarOpen && !store.focusMode);
   const [settings, setSettings] = useState(false);
   const { vaultId, target } = tab;
   const selected = target.type === "view" ? target : null;
@@ -158,9 +113,7 @@ export function VaultSidebar({ tab }: { tab: VaultTab }) {
           <strong>Blog-Notes</strong>
         </button>
         <div className="vault-inline">
-          <span className="vault-tag" title={connection.mode === "remote" ? connection.serverUrl : "本地直连"}>
-            {connection.mode === "remote" ? <Cloud size={11} /> : <HardDrive size={11} />}
-            {isOffline ? "离线" : connection.mode === "remote" ? "服务端" : "本地"}
+          <span className="vault-tag"><HardDrive size={11} /> 本地
           </span>
           <button aria-label="设置" onClick={() => setSettings(true)}>
             <Settings2 size={15} />
@@ -249,42 +202,22 @@ export function VaultSidebar({ tab }: { tab: VaultTab }) {
             activeNote={target.type === "note" ? target.noteId : undefined}
             openFolder={(path) => openView(vaultId, "desk", path)}
             openNote={(note) =>
-              useAppStore.getState().openVaultTab(vaultId, { type: "note", noteId: note.id }, note.title)
+              useShellStore.getState().openVaultTab(vaultId, { type: "note", noteId: note.id }, note.title)
             }
           />
         )}
 
-        {spaces.length > 0 && (
-          <details style={{ marginTop: 14 }}>
-            <summary className="vault-muted" style={{ fontSize: 11, cursor: "pointer" }}>
-              本地草稿空间 (Legacy Craft)
-            </summary>
-            <nav aria-label="Craft 空间" style={{ marginTop: 4 }}>
-              {spaces.map((space) => (
-                <button
-                  key={space.id}
-                  onClick={() => useAppStore.getState().switchSpace(space.id)}
-                >
-                  <BookOpen size={14} />
-                  {space.name}
-                  <ChevronRight size={13} />
-                </button>
-              ))}
-            </nav>
-          </details>
-        )}
       </div>
 
       <footer className="vault-inline">
+        <button aria-label="知识库 MCP" title="知识库 MCP" onClick={() => window.dispatchEvent(new CustomEvent("xtcraft:shell-dialog", { detail: "mcp" }))}><Plug size={14} /></button>
         <span
           className={`vault-dot ${
             state?.health.validatorAvailable ? (state.health.ok ? "ok" : "warning") : "idle"
           }`}
         />
         <span>
-          {isOffline
-            ? "离线缓存"
-            : `秒级同步 ${state?.generatedAt ? new Date(state.generatedAt).toLocaleTimeString("zh-CN") : ""}`}
+          本地更新 {state?.generatedAt ? new Date(state.generatedAt).toLocaleTimeString("zh-CN") : ""}
         </span>
       </footer>
       {settings && <VaultMountDialog close={() => setSettings(false)} />}
@@ -293,7 +226,7 @@ export function VaultSidebar({ tab }: { tab: VaultTab }) {
 }
 
 export function VaultTopBar({ tab }: { tab: VaultTab }) {
-  const state = useAppStore();
+  const state = useShellStore();
   const title =
     tab.target.type === "view"
       ? vaultViewTitle(tab.target.view, tab.target.filter)
@@ -364,7 +297,7 @@ export function VaultSurface({ tab }: { tab: VaultTab }) {
     const current = useVaultStore.getState().snapshot;
     const title =
       current?.notes.find((note) => note.id === noteId)?.title ?? noteId.split("/").at(-1) ?? "笔记";
-    useAppStore
+    useShellStore
       .getState()
       .openVaultTab(tab.vaultId, { type: "note", noteId, heading }, title, background);
   };
@@ -504,7 +437,7 @@ export function VaultSurface({ tab }: { tab: VaultTab }) {
 }
 
 export function VaultSearch({ vaultId }: { vaultId: string }) {
-  const open = useAppStore((state) => state.isQuickSearchOpen);
+  const open = useShellStore((state) => state.isQuickSearchOpen);
   return open ? <SearchDialog vaultId={vaultId} /> : null;
 }
 
@@ -513,10 +446,10 @@ function SearchDialog({ vaultId }: { vaultId: string }) {
   const [result, setResult] = useState<VaultSearchHit[]>([]);
   const [error, setError] = useState("");
   const [index, setIndex] = useState(0);
-  const close = () => useAppStore.getState().setQuickSearchOpen(false);
+  const close = () => useShellStore.getState().setQuickSearchOpen(false);
   const choose = (hit: VaultSearchHit) => {
     close();
-    useAppStore.getState().openVaultTab(vaultId, { type: "note", noteId: hit.note.id }, hit.note.title);
+    useShellStore.getState().openVaultTab(vaultId, { type: "note", noteId: hit.note.id }, hit.note.title);
   };
   useEffect(() => {
     let current = true;

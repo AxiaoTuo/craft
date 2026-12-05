@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
-import { Check, Cloud, HardDrive, Loader2, Sparkles, Terminal } from "lucide-react";
+import { Check, HardDrive, Loader2, Sparkles, Terminal } from "lucide-react";
 import { vaultError, vaultWrites } from "@/lib/vault";
-import { useAppStore } from "@/store/useAppStore";
+import { isVaultCatalogNote } from "@/lib/vaultWorkspaceBridge";
+import { useShellStore } from "@/store/useShellStore";
 import { useVaultStore } from "@/store/useVaultStore";
 import type {
   InboxTriageProposal,
   TriageDecisionInput,
-  VaultConnectionMode,
   VaultNote,
   VaultPackage,
   VaultSnapshot,
-  VaultTab,
 } from "@/types/vault";
 import { splitTags, VaultDialog } from "./VaultControls";
 
@@ -114,18 +113,8 @@ function VaultDeriveOrPublishDialog({
                 publishedUrl: url,
               });
               await useVaultStore.getState().reload(vault.id);
-              const state = useAppStore.getState();
-              const relocate = (value?: VaultTab): VaultTab | undefined => {
-                if (!value || value.vaultId !== vault.id || value.target.type !== "note") return value;
-                const next = moved[value.target.noteId];
-                return next ? { ...value, target: { ...value.target, noteId: next } } : value;
-              };
-              useAppStore.setState({
-                tabs: state.tabs.map((tab) => ({ ...tab, vault: relocate(tab.vault) })),
-                closedTabs: state.closedTabs.map((tab) => ({ ...tab, vault: relocate(tab.vault) })),
-                history: state.history.map((entry) => ({ ...entry, vault: relocate(entry.vault) })),
-              });
-              useAppStore.getState().showToast("已登记发布并归档至 published/");
+              useShellStore.getState().relocateNotes(vault.id, moved);
+              useShellStore.getState().showToast("已登记发布并归档至 published/");
             } else if (action.kind === "draft") {
               const created = await vaultWrites.createDraftPackage(vault.id, {
                 title: title.trim(),
@@ -136,7 +125,7 @@ function VaultDeriveOrPublishDialog({
               });
               await useVaultStore.getState().reload(vault.id);
               open(created.wechatId);
-              useAppStore.getState().showToast("双平台草稿包已创建");
+              useShellStore.getState().showToast("双平台草稿包已创建");
             } else {
               const { noteId } = await vaultWrites.derive({
                 vaultId: vault.id,
@@ -214,7 +203,7 @@ function VaultDeriveOrPublishDialog({
                 }
               >
                 {notes
-                  .filter((n) => n.id !== "90_System/catalog.md")
+                  .filter((n) => !isVaultCatalogNote(n))
                   .map((note) => (
                     <option key={note.id} value={note.id}>
                       {note.title} ({note.zone})
@@ -271,6 +260,7 @@ function VaultTriageModal({
   const [executing, setExecuting] = useState(false);
   const [error, setError] = useState("");
   const [proposals, setProposals] = useState<InboxTriageProposal[]>([]);
+  const [tagInputs, setTagInputs] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let active = true;
@@ -279,7 +269,12 @@ function VaultTriageModal({
     void vaultWrites
       .proposeTriage(snapshot.vault.id, noteIds)
       .then((list) => {
-        if (active) setProposals(list);
+        if (active) {
+          setProposals(list);
+          setTagInputs(
+            Object.fromEntries(list.map((item) => [item.sourceNoteId, item.suggestedTags.join(", ")]))
+          );
+        }
       })
       .catch((err: unknown) => {
         if (active) setError(vaultError(err));
@@ -308,7 +303,10 @@ function VaultTriageModal({
         targetFolder: p.targetFolder,
         title: p.suggestedTitle.trim(),
         summary: p.suggestedSummary.trim(),
-        tags: p.suggestedTags,
+        tags:
+          tagInputs[p.sourceNoteId] !== undefined
+            ? splitTags(tagInputs[p.sourceNoteId])
+            : p.suggestedTags,
         status: p.suggestedStatus,
         related: [],
         distillCards: p.distillCards,
@@ -317,7 +315,7 @@ function VaultTriageModal({
       const res = await vaultWrites.executeTriage(snapshot.vault.id, decisions);
       await useVaultStore.getState().reload(snapshot.vault.id);
       const createdTarget = res.createdCards[0] ?? res.movedNotes[0];
-      useAppStore
+      useShellStore
         .getState()
         .showToast(
           `精读入库完成：归档 ${res.movedNotes.length} 篇素材，提炼 ${res.createdCards.length} 张常青卡`
@@ -373,6 +371,12 @@ function VaultTriageModal({
                     : "结构化预分析"}
                 </span>
               </header>
+
+              {p.llmWarning && (
+                <p role="alert" className="vault-error" style={{ marginTop: 6, marginBottom: 6 }}>
+                  AI 模型调用失败，已自动回退为结构化预分析：{p.llmWarning}
+                </p>
+              )}
 
               <div className="vault-triage-digest">
                 <div>
@@ -446,8 +450,23 @@ function VaultTriageModal({
                     <label>
                       层级标签
                       <input
-                        value={p.suggestedTags.join(", ")}
-                        onChange={(e) => updateProposal(idx, { suggestedTags: splitTags(e.target.value) })}
+                        value={tagInputs[p.sourceNoteId] ?? p.suggestedTags.join(", ")}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setTagInputs((prev) => ({ ...prev, [p.sourceNoteId]: raw }));
+                          updateProposal(idx, { suggestedTags: splitTags(raw) });
+                        }}
+                        onBlur={() => {
+                          const parsed = splitTags(
+                            tagInputs[p.sourceNoteId] ?? p.suggestedTags.join(", ")
+                          );
+                          updateProposal(idx, { suggestedTags: parsed });
+                          setTagInputs((prev) => ({
+                            ...prev,
+                            [p.sourceNoteId]: parsed.join(", "),
+                          }));
+                        }}
+                        placeholder="例如：AI/Agent, 工程/效率（用逗号分隔）"
                       />
                     </label>
                   </>
@@ -560,13 +579,9 @@ function VaultTriageModal({
 
 export function VaultMountDialog({ close }: { close: () => void }) {
   const mount = useVaultStore((state) => state.mount);
-  const connection = useVaultStore((state) => state.connection);
   const [tab, setTab] = useState<"connection" | "agent" | "tools">("connection");
 
-  const [mode, setMode] = useState<VaultConnectionMode>(connection.mode);
-  const [serverUrl, setServerUrl] = useState(connection.serverUrl);
-  const [apiToken, setApiToken] = useState(connection.apiToken);
-  const [path, setPath] = useState(mount?.rootPath ?? "/Users/axiaotuo/AIProjects/Blog-Notes");
+  const [path, setPath] = useState(mount?.rootPath ?? "");
 
   const [provider, setProvider] = useState<"openai-compatible" | "anthropic" | "cli">("openai-compatible");
   const [aiBaseUrl, setAiBaseUrl] = useState("https://api.openai.com/v1");
@@ -574,7 +589,6 @@ export function VaultMountDialog({ close }: { close: () => void }) {
   const [aiKeyPreview, setAiKeyPreview] = useState("");
   const [aiModel, setAiModel] = useState("gpt-4o-mini");
   const [cliCommand, setCliCommand] = useState("claude");
-  const [autoGitSync, setAutoGitSync] = useState(false);
 
   const [tools, setTools] = useState<Awaited<ReturnType<typeof vaultWrites.toolPaths>> | null>(null);
   const [error, setError] = useState("");
@@ -582,20 +596,27 @@ export function VaultMountDialog({ close }: { close: () => void }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (tab === "agent") {
-      void useVaultStore.getState().loadAgentConfig().then((cfg) => {
-        if (!cfg) return;
-        setProvider(cfg.provider);
-        setAiBaseUrl(cfg.apiBaseUrl);
-        setAiModel(cfg.model);
-        setCliCommand(cfg.cliCommand);
-        setAutoGitSync(cfg.autoGitSync);
-        setAiKeyPreview(cfg.hasApiKey ? cfg.apiKeyPreview : "");
-      });
-    }
-    if (tab === "tools" && !tools) {
-      void vaultWrites.toolPaths().then(setTools).catch(() => undefined);
-    }
+    if (tab !== "agent") return;
+    let active = true;
+    void useVaultStore.getState().loadAgentConfig().then((cfg) => {
+      if (!active) return;
+      if (!cfg) { setError("无法读取知识库 AI 配置。"); return; }
+      setProvider(cfg.provider);
+      setAiBaseUrl(cfg.apiBaseUrl);
+      setAiModel(cfg.model);
+      setCliCommand(cfg.cliCommand);
+      setAiKeyPreview(cfg.hasApiKey ? cfg.apiKeyPreview : "");
+    });
+    return () => { active = false; };
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "tools" || tools) return;
+    let active = true;
+    void vaultWrites.toolPaths().then((result) => {
+      if (active) setTools(result);
+    }).catch(() => undefined);
+    return () => { active = false; };
   }, [tab, tools]);
 
   const run = (action: () => Promise<void>) => {
@@ -608,14 +629,14 @@ export function VaultMountDialog({ close }: { close: () => void }) {
   };
 
   return (
-    <VaultDialog title="Blog-Notes 知识库与服务端设置" close={() => { if (!busy) close(); }} wide>
+    <VaultDialog title="Blog-Notes 设置" close={() => { if (!busy) close(); }} wide>
       <div className="vault-inline" style={{ marginBottom: 12 }}>
         <button
           type="button"
           className={tab === "connection" ? "vault-primary" : ""}
           onClick={() => setTab("connection")}
         >
-          <Cloud size={14} /> 连接模式与服务端
+          <HardDrive size={14} /> 本地知识库
         </button>
         <button
           type="button"
@@ -639,90 +660,18 @@ export function VaultMountDialog({ close }: { close: () => void }) {
           onSubmit={(event) => {
             event.preventDefault();
             run(async () => {
-              if (mode === "remote") {
-                const bound = await useVaultStore.getState().setConnection({
-                  mode: "remote",
-                  serverUrl: serverUrl.trim(),
-                  apiToken: apiToken.trim(),
-                });
-                if (!bound) {
-                  setError("已切换到远程模式，但未能拉取服务端知识库快照，请检查服务器地址与 Token。");
-                  return;
-                }
-                useAppStore.getState().clearVaultTabs(bound.id);
-                useAppStore.getState().openVaultTab(bound.id, { type: "view", view: "desk" }, "主编台");
-                useAppStore.getState().showToast("已连接到远程 kb-server");
-                close();
-              } else {
-                await useVaultStore.getState().setConnection({
-                  mode: "local",
-                  serverUrl: serverUrl.trim(),
-                  apiToken: apiToken.trim(),
-                });
-                const bound = await useVaultStore.getState().bind(path.trim());
-                useAppStore.getState().clearVaultTabs(bound.id);
-                useAppStore.getState().openVaultTab(bound.id, { type: "view", view: "desk" }, "主编台");
-                useAppStore.getState().showToast("已切换到本地知识库直连");
-                close();
-              }
+              const previous = useVaultStore.getState().mount;
+              const bound = await useVaultStore.getState().bind(path.trim());
+              if (previous && previous.rootPath !== bound.rootPath) useShellStore.getState().clearVaultTabs(previous.id);
+              useShellStore.getState().openVaultTab(bound.id, { type: "view", view: "desk" }, "主编台");
+              close();
             });
           }}
         >
-          <div className="vault-inline">
-            <label className="vault-inline">
-              <input
-                type="radio"
-                name="conn-mode"
-                checked={mode === "local"}
-                onChange={() => setMode("local")}
-              />
-              <HardDrive size={14} /> 本地目录直连（Tauri IPC）
-            </label>
-            <label className="vault-inline">
-              <input
-                type="radio"
-                name="conn-mode"
-                checked={mode === "remote"}
-                onChange={() => setMode("remote")}
-              />
-              <Cloud size={14} /> 远程 kb-server（HTTP + SSE + 离线缓存）
-            </label>
-          </div>
-
-          {mode === "local" ? (
-            <label>
-              本地 Blog-Notes 路径
-              <input
-                required
-                value={path}
-                onChange={(event) => setPath(event.target.value)}
-                placeholder="/Users/…/Blog-Notes"
-              />
-            </label>
-          ) : (
-            <>
-              <label>
-                服务器地址（kb-server URL）
-                <input
-                  required
-                  type="url"
-                  value={serverUrl}
-                  onChange={(e) => setServerUrl(e.target.value)}
-                  placeholder="https://kb.example.com 或 http://127.0.0.1:27125"
-                />
-              </label>
-              <label>
-                API Token（Bearer Token）
-                <input
-                  type="password"
-                  value={apiToken}
-                  onChange={(e) => setApiToken(e.target.value)}
-                  placeholder="kb-server 启动日志中的 API Token"
-                />
-              </label>
-            </>
-          )}
-
+          <label>
+            本地 Blog-Notes 路径
+            <input required value={path} onChange={(event) => setPath(event.target.value)} placeholder="/Users/…/Blog-Notes" />
+          </label>
           <div className="vault-inline vault-spread">
             <div className="vault-inline">
               <button className="vault-primary" type="submit" disabled={busy}>
@@ -743,14 +692,14 @@ export function VaultMountDialog({ close }: { close: () => void }) {
                 </button>
               )}
             </div>
-            {mode === "local" && mount && (
+            {mount && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() =>
                   run(async () => {
                     await useVaultStore.getState().unbind();
-                    useAppStore.getState().clearVaultTabs(mount.id);
+                    useShellStore.getState().clearVaultTabs(mount.id);
                     close();
                   })
                 }
@@ -774,7 +723,6 @@ export function VaultMountDialog({ close }: { close: () => void }) {
                 ...(aiKey.trim() ? { apiKey: aiKey.trim() } : {}),
                 model: aiModel,
                 cliCommand,
-                autoGitSync,
               });
               setAiKey("");
               setAiKeyPreview(saved.hasApiKey ? saved.apiKeyPreview : "");
@@ -790,7 +738,7 @@ export function VaultMountDialog({ close }: { close: () => void }) {
             >
               <option value="openai-compatible">OpenAI 兼容接口（推荐）</option>
               <option value="anthropic">Anthropic Claude Messages API</option>
-              <option value="cli">服务器 CLI Agent（claude / codex）</option>
+              <option value="cli">本机 CLI Agent（claude / codex）</option>
             </select>
           </label>
           {provider !== "cli" ? (
@@ -819,18 +767,10 @@ export function VaultMountDialog({ close }: { close: () => void }) {
             </>
           ) : (
             <label>
-              CLI 命令名称或绝对路径
+              本机 CLI 命令
               <input value={cliCommand} onChange={(e) => setCliCommand(e.target.value)} placeholder="claude 或 codex" />
             </label>
           )}
-          <label className="vault-inline">
-            <input
-              type="checkbox"
-              checked={autoGitSync}
-              onChange={(e) => setAutoGitSync(e.target.checked)}
-            />
-            服务端定时自动 Git pull / commit / push 同步
-          </label>
           <button className="vault-primary" type="submit" disabled={busy}>
             {busy ? "保存中…" : "保存 AI 配置"}
           </button>
@@ -850,7 +790,7 @@ export function VaultMountDialog({ close }: { close: () => void }) {
           }}
         >
           <p className="vault-muted">
-            在 Mac 上使用双通道快采时，通过本机 Ego Browser 复用你的 X 登录态并交互完成微信验证。
+            本机通过 Ego Browser 复用 X 登录态，并在需要时打开微信公众号验证。
           </p>
           {(
             [

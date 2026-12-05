@@ -173,27 +173,5 @@
     },
   };
 
-  window.__E2E_SSE_STATE__ = -1;
-  if (bridgeUrl && typeof EventSource !== "undefined") {
-    const es = new EventSource(`${bridgeUrl}/__e2e_events`);
-    window.__E2E_SSE_STATE__ = es.readyState;
-    es.onopen = () => {
-      window.__E2E_SSE_STATE__ = es.readyState;
-    };
-    es.onerror = () => {
-      window.__E2E_SSE_STATE__ = es.readyState;
-    };
-    es.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg && typeof msg.event === "string") {
-          dispatchEventLocally(msg.event, msg.payload);
-        }
-      } catch {
-        // Ignore malformed SSE payload
-      }
-    };
-  }
-
   window.__E2E_BRIDGE_READY__ = true;
 })();

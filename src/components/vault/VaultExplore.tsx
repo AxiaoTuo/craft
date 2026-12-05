@@ -1,3 +1,4 @@
+import { isVaultCatalogNote } from "@/lib/vaultWorkspaceBridge";
 import { updateVaultExploration, useVaultStore } from "@/store/useVaultStore";
 import type { VaultEdge, VaultNote, VaultSnapshot } from "@/types/vault";
 import { NoteCard } from "./VaultDesk";
@@ -14,7 +15,7 @@ export function contentKnowledge(note: VaultNote) {
 }
 
 export function canExplore(snapshot: VaultSnapshot) {
-  return snapshot.notes.some((note) => note.id !== "90_System/catalog.md");
+  return snapshot.notes.some((note) => !isVaultCatalogNote(note));
 }
 
 function withinTwoHops(focus: string, edges: VaultEdge[]) {

@@ -3,7 +3,6 @@ import {
   ExternalLink,
   Eye,
   GitBranch,
-  Link2,
   Loader2,
   Lock,
   PenLine,
@@ -12,18 +11,26 @@ import {
   Sparkles,
   Unlock,
 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { downloadMarkdownFile } from "@/lib/persistence";
+import { downloadMarkdownFile } from "@/lib/browserFiles";
+import { CRAFT_SNAPPY_SPRING, CRAFT_SPRING } from "@/lib/motion";
 import { vaultApi, vaultAssetUrl, vaultError, vaultWrites } from "@/lib/vault";
-import { getVaultZoneEditPolicy } from "@/lib/vaultWorkspaceBridge";
-import { useAppStore } from "@/store/useAppStore";
+import {
+  getVaultZoneEditPolicy,
+  normalizeVaultBody,
+} from "@/lib/vaultWorkspaceBridge";
+import { useShellStore } from "@/store/useShellStore";
 import { useVaultStore } from "@/store/useVaultStore";
 import type { VaultDetail, VaultSnapshot, VaultTabTarget } from "@/types/vault";
-import { ReadOnlyCraftRenderer, scrollVaultHeading } from "./ReadOnlyCraftRenderer";
+import { VaultMarkdownPreview, scrollVaultHeading, vaultOutline } from "./VaultMarkdownPreview";
+import { VaultMarkdownEditor } from "./VaultMarkdownEditor";
+import { parseVaultMarkdown } from "@/lib/vaultMarkdown";
 import type { VaultAction } from "./VaultActions";
 import { copyInstruction, splitTags } from "./VaultControls";
 
 export type OpenNote = (id: string, background?: boolean, heading?: string) => void;
+export { normalizeVaultBody };
 
 export function VaultReader({
   snapshot,
@@ -55,11 +62,24 @@ export function VaultReader({
     draft: string;
     saving: boolean;
     saveError: string;
-    linkFilter: string;
+    baseline: string;
+    expectedHash: string;
+    mode: "source" | "visual";
+    epoch: number;
+    representable: boolean;
+    forcedSource: boolean;
   } | null>(null);
 
   const body = useRef<HTMLDivElement>(null);
-  const showInspector = useAppStore((state) => state.isInspectorOpen && !state.focusMode);
+  const source = useRef<HTMLTextAreaElement>(null);
+  const [findSource, setFindSource] = useState(false);
+  const [needle, setNeedle] = useState("");
+  const [replacement, setReplacement] = useState("");
+  const displayedRef = useRef(displayed);
+  displayedRef.current = displayed;
+  const rootRef = useRef(snapshot.vault.rootPath);
+  rootRef.current = snapshot.vault.rootPath;
+  const showInspector = useShellStore((state) => state.isInspectorOpen && !state.focusMode);
   const root = snapshot.vault.rootPath;
 
   useEffect(() => {
@@ -73,17 +93,22 @@ export function VaultReader({
         setLoaded({ id: displayed, root, detail });
         const policy = getVaultZoneEditPolicy(detail.note);
         setEditState((prev) => {
-          if (prev && prev.noteId === displayed && prev.draft !== detail.body && prev.editing) {
-            return prev;
-          }
+          if (prev?.noteId === displayed && (prev.expectedHash === detail.contentHash ||
+            prev.draft !== prev.baseline || prev.saving || !prev.representable)) return prev;
+          const draft = normalizeVaultBody(detail.body);
           return {
             noteId: displayed,
             editing: policy.editableByDefault,
             unlocked: policy.editableByDefault,
-            draft: detail.body.replace(/^\r?\n/, ""),
+            draft,
+            baseline: draft,
+            expectedHash: detail.contentHash,
+            mode: (prev?.noteId === displayed && prev.mode === "source") || !parseVaultMarkdown(draft).safe ? "source" : "visual",
+            epoch: (prev?.epoch ?? 0) + 1,
+            representable: true,
+            forcedSource: false,
             saving: false,
             saveError: "",
-            linkFilter: "",
           };
         });
       })
@@ -93,7 +118,27 @@ export function VaultReader({
     return () => {
       current = false;
     };
-  }, [displayed, root, snapshot.vault.id, version, snapshot.generatedAt]);
+  }, [displayed, root, snapshot.vault.id, snapshot.generatedAt, version]);
+
+  useEffect(() => {
+    const openFind = (event: Event) => {
+      if (!source.current) return;
+      event.preventDefault();
+      setFindSource(true);
+    };
+    window.addEventListener("edit.find", openFind);
+    return () => window.removeEventListener("edit.find", openFind);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded || loaded.id !== displayed || loaded.root !== root) return;
+    const download = (event: Event) => {
+      event.preventDefault();
+      downloadMarkdownFile(loaded.detail.note.stem, loaded.detail.body);
+    };
+    window.addEventListener("file.export_md", download);
+    return () => window.removeEventListener("file.export_md", download);
+  }, [displayed, loaded, root]);
 
   if (!origin) {
     const stem = target.noteId.split("/").at(-1)?.replace(/\.md$/iu, "");
@@ -107,7 +152,7 @@ export function VaultReader({
           </button>
         ))}
         {!found.length && (
-          <button onClick={() => useAppStore.getState().setQuickSearchOpen(true)}>搜索笔记</button>
+          <button onClick={() => useShellStore.getState().setQuickSearchOpen(true)}>搜索笔记</button>
         )}
       </section>
     );
@@ -123,7 +168,7 @@ export function VaultReader({
 
   const detail = loaded?.id === displayed && loaded.root === root ? loaded.detail : null;
   const setSegment = (segment: "wechat" | "xhs" | "gallery") =>
-    useAppStore
+    useShellStore
       .getState()
       .openVaultTab(snapshot.vault.id, { type: "note", noteId: origin.id, segment }, origin.title);
 
@@ -143,51 +188,82 @@ export function VaultReader({
           noteId: detail.note.id,
           editing: policy.editableByDefault,
           unlocked: policy.editableByDefault,
-          draft: detail.body.replace(/^\r?\n/, ""),
+          draft: normalizeVaultBody(detail.body),
+          baseline: normalizeVaultBody(detail.body),
+          expectedHash: detail.contentHash,
+          mode: parseVaultMarkdown(normalizeVaultBody(detail.body)).safe ? "visual" as const : "source" as const,
+          epoch: 0,
+          representable: true,
+          forcedSource: false,
           saving: false,
           saveError: "",
-          linkFilter: "",
         };
-  const isDirty = currentEdit.draft.trim() !== detail.body.trim();
+  const isDirty = currentEdit.draft !== currentEdit.baseline || !currentEdit.representable;
+  const isStale = currentEdit.expectedHash !== detail.contentHash;
+  const visualSafe = !currentEdit.forcedSource && (currentEdit.mode === "visual" || parseVaultMarkdown(currentEdit.draft).safe);
+  const resetDraft = () => {
+    const draft = normalizeVaultBody(detail.body);
+    setEditState({
+      ...currentEdit,
+      draft,
+      baseline: draft,
+      expectedHash: detail.contentHash,
+      saveError: "",
+      representable: true,
+      forcedSource: false,
+      mode: parseVaultMarkdown(draft).safe && currentEdit.mode === "visual" ? "visual" : "source",
+      epoch: currentEdit.epoch + 1,
+    });
+  };
 
   const handleSaveBody = async () => {
-    if (currentEdit.saving || !policy.canUnlock) return;
-    setEditState((prev) => (prev ? { ...prev, saving: true, saveError: "" } : prev));
+    if (currentEdit.saving || !currentEdit.representable || !isDirty || !currentEdit.unlocked || !policy.canUnlock) return;
+    const targetNoteId = detail.note.id;
+    const targetRoot = root;
+    const keepCurrentEditing = currentEdit.editing;
+    setEditState((prev) =>
+      prev && prev.noteId === targetNoteId ? { ...prev, saving: true, saveError: "" } : prev
+    );
     try {
       const nextDetail = await vaultWrites.updateBody({
         vaultId: snapshot.vault.id,
-        noteId: detail.note.id,
-        expectedHash: detail.contentHash,
+        noteId: targetNoteId,
+        expectedHash: currentEdit.expectedHash,
         body: currentEdit.draft,
       });
-      setLoaded({ id: detail.note.id, root, detail: nextDetail });
-      setEditState({
-        noteId: detail.note.id,
-        editing: policy.editableByDefault ? currentEdit.editing : false,
-        unlocked: policy.editableByDefault,
-        draft: nextDetail.body.replace(/^\r?\n/, ""),
-        saving: false,
-        saveError: "",
-        linkFilter: "",
+      if (displayedRef.current === targetNoteId && rootRef.current === targetRoot) {
+        setLoaded({ id: targetNoteId, root: targetRoot, detail: nextDetail });
+      }
+      setEditState((prev) => {
+        if ((prev && prev.noteId !== targetNoteId) || rootRef.current !== targetRoot) return prev;
+        const normalized = normalizeVaultBody(nextDetail.body);
+        const hasLocalEdits = Boolean(prev && prev.draft !== currentEdit.draft);
+        const draft = hasLocalEdits && prev ? prev.draft : normalized;
+        return {
+          noteId: targetNoteId,
+          editing: hasLocalEdits ? true : (policy.editableByDefault ? keepCurrentEditing : false),
+          unlocked: hasLocalEdits ? true : policy.editableByDefault,
+          draft,
+          baseline: normalized,
+          expectedHash: nextDetail.contentHash,
+          mode: prev?.mode ?? currentEdit.mode,
+          epoch: draft === normalized ? (prev?.epoch ?? 0) + 1 : prev?.epoch ?? 0,
+          representable: prev?.representable ?? true,
+          forcedSource: draft === normalized ? false : (prev?.forcedSource ?? false),
+          saving: false,
+          saveError: "",
+        };
       });
       await useVaultStore.getState().reload(snapshot.vault.id);
-      useAppStore.getState().showToast("正文已保存并通过 validate_kb.py 校验");
+      useShellStore.getState().showToast("正文已保存并通过 validate_kb.py 校验");
     } catch (err: unknown) {
-      setEditState((prev) => (prev ? { ...prev, saving: false, saveError: vaultError(err) } : prev));
+      setEditState((prev) =>
+        prev && prev.noteId === targetNoteId && rootRef.current === targetRoot
+          ? { ...prev, saving: false, saveError: vaultError(err) }
+          : prev
+      );
     }
   };
-
-  const linkCandidates = currentEdit.linkFilter.trim()
-    ? snapshot.notes
-        .filter(
-          (n) =>
-            n.id !== detail.note.id &&
-            n.id !== "90_System/catalog.md" &&
-            (n.title.toLowerCase().includes(currentEdit.linkFilter.toLowerCase()) ||
-              n.stem.toLowerCase().includes(currentEdit.linkFilter.toLowerCase()))
-        )
-        .slice(0, 6)
-    : [];
 
   return (
     <div className="vault-reader-layout">
@@ -231,29 +307,30 @@ export function VaultReader({
                 ) : !currentEdit.unlocked ? (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const nextDraft = normalizeVaultBody(detail.body);
                       setEditState({
                         ...currentEdit,
                         unlocked: true,
                         editing: true,
-                        draft: detail.body.replace(/^\r?\n/, ""),
-                      })
-                    }
+                        draft: nextDraft,
+                        baseline: nextDraft,
+                        expectedHash: detail.contentHash,
+                        mode: parseVaultMarkdown(nextDraft).safe ? "visual" : "source",
+                        forcedSource: false,
+                        representable: true,
+                        epoch: currentEdit.epoch + 1,
+                        saveError: "",
+                      });
+                    }}
                   >
                     <Unlock size={12} /> 解锁微调正文
                   </button>
                 ) : (
                   <button
                     type="button"
-                    onClick={() =>
-                      setEditState({
-                        ...currentEdit,
-                        unlocked: false,
-                        editing: false,
-                        draft: detail.body.replace(/^\r?\n/, ""),
-                        saveError: "",
-                      })
-                    }
+                    disabled={isDirty || currentEdit.saving}
+                    onClick={() => setEditState({ ...currentEdit, unlocked: false, editing: false })}
                   >
                     <Lock size={12} /> 恢复只读保护
                   </button>
@@ -263,7 +340,7 @@ export function VaultReader({
                   <button
                     type="button"
                     className="vault-primary"
-                    disabled={currentEdit.saving || !isDirty}
+                    disabled={currentEdit.saving || !isDirty || !currentEdit.representable}
                     onClick={() => void handleSaveBody()}
                   >
                     {currentEdit.saving ? (
@@ -307,7 +384,7 @@ export function VaultReader({
             </div>
           )}
           {target.segment !== "gallery" && (
-            <Metadata key={detail.note.id} detail={detail} snapshot={snapshot} />
+            <NoteActions key={detail.note.id} detail={detail} snapshot={snapshot} open={open} action={action} />
           )}
         </header>
 
@@ -328,87 +405,91 @@ export function VaultReader({
             )}
           </div>
         ) : currentEdit.editing && policy.canUnlock ? (
-          <div className="vault-editor-pane">
-            <div className="vault-inline vault-spread" style={{ marginBottom: 8 }}>
+          <div ref={body} className="vault-editor-pane" onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+              event.preventDefault();
+              void handleSaveBody();
+            }
+          }}>
+            <div className="vault-inline vault-spread vault-markdown-tools">
               <div className="vault-inline">
-                <Link2 size={13} className="vault-muted" />
-                <input
-                  value={currentEdit.linkFilter}
-                  onChange={(e) => setEditState({ ...currentEdit, linkFilter: e.target.value })}
-                  placeholder="快速插入双链：输入笔记名…"
-                  style={{ width: 220 }}
-                />
-                {linkCandidates.map((cand) => (
-                  <button
-                    key={cand.id}
-                    type="button"
-                    className="vault-tag"
-                    onClick={() =>
-                      setEditState({
-                        ...currentEdit,
-                        draft: `${currentEdit.draft.trimEnd()}\n- [[${cand.stem}]]`,
-                        linkFilter: "",
-                      })
-                    }
-                  >
-                    + [[{cand.stem}]]
-                  </button>
-                ))}
+                <button aria-pressed={currentEdit.mode === "visual"} disabled={!visualSafe} onClick={() => setEditState({ ...currentEdit, mode: "visual" })}>可视化</button>
+                <button aria-pressed={currentEdit.mode === "source"} disabled={!currentEdit.representable} onClick={() => setEditState({ ...currentEdit, mode: "source" })}>Markdown 源码</button>
+                {currentEdit.mode === "source" && <button onClick={() => setFindSource(!findSource)}>查找替换</button>}
               </div>
-              {isDirty && (
-                <button
-                  type="button"
-                  disabled={currentEdit.saving}
-                  onClick={() =>
-                    setEditState({
-                      ...currentEdit,
-                      draft: detail.body.replace(/^\r?\n/, ""),
-                      saveError: "",
-                    })
-                  }
-                >
-                  放弃更改
-                </button>
-              )}
+              {isDirty && <button disabled={currentEdit.saving} onClick={resetDraft}>{isStale ? "载入最新文件并放弃草稿" : "放弃更改"}</button>}
             </div>
-            {currentEdit.saveError && (
-              <p role="alert" className="vault-error" style={{ marginBottom: 8 }}>
-                {currentEdit.saveError}
-              </p>
+            {!visualSafe && <p className="vault-muted">正文包含无法无损转换的 Markdown，已打开源码模式。</p>}
+            {!currentEdit.representable && <p className="vault-error" role="alert">当前改动无法无损转换。请继续编辑或撤销该改动后再保存。</p>}
+            {isStale && <p className="vault-error" role="alert">文件已在其他位置更新。本次草稿已保留。</p>}
+            {currentEdit.saveError && <p className="vault-error" role="alert">{currentEdit.saveError}</p>}
+            {currentEdit.mode === "visual" && visualSafe ? (
+              <VaultMarkdownEditor key={`${root}:${displayed}:${currentEdit.epoch}`}
+                noteId={detail.note.id} initialBody={currentEdit.draft} notes={snapshot.notes}
+                onChange={(draft, representable) => setEditState((prev) => prev
+                  ? { ...prev, draft: representable ? draft : prev.draft, representable }
+                  : prev)}
+                onFallbackToSource={() => setEditState((prev) => prev && prev.noteId === detail.note.id
+                  ? { ...prev, mode: "source", forcedSource: true, representable: true }
+                  : prev)}
+              />
+            ) : (
+              <>
+                <AnimatePresence initial={false}>
+                  {findSource && (
+                    <motion.div
+                      key="vault-source-find"
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={CRAFT_SNAPPY_SPRING}
+                      className="vault-inline vault-markdown-tools"
+                    >
+                      <input autoFocus aria-label="查找正文" value={needle} onChange={(event) => setNeedle(event.target.value)} />
+                      <input aria-label="替换为" value={replacement} onChange={(event) => setReplacement(event.target.value)} />
+                      <button disabled={!needle} onClick={() => {
+                        const field = source.current;
+                        if (!field) return;
+                        const start = currentEdit.draft.indexOf(needle, field.selectionEnd);
+                        const match = start >= 0 ? start : currentEdit.draft.indexOf(needle);
+                        if (match >= 0) { field.focus(); field.setSelectionRange(match, match + needle.length); }
+                      }}>查找下一个</button>
+                      <button disabled={!needle} onClick={() => setEditState({ ...currentEdit, draft: currentEdit.draft.replaceAll(needle, () => replacement), forcedSource: false })}>全部替换</button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                <textarea ref={source} aria-label="笔记正文编辑器"
+                  className="vault-markdown-editor craft-selectable craft-scroll" value={currentEdit.draft}
+                  onChange={(event) => setEditState({ ...currentEdit, draft: event.target.value, forcedSource: false })}
+                />
+              </>
             )}
-            <textarea
-              aria-label="笔记正文编辑器"
-              className="vault-markdown-editor craft-selectable craft-scroll"
-              value={currentEdit.draft}
-              onChange={(e) => setEditState({ ...currentEdit, draft: e.target.value })}
-              onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-                  e.preventDefault();
-                  void handleSaveBody();
-                }
-              }}
-            />
           </div>
         ) : (
           <div ref={body}>
-            <ReadOnlyCraftRenderer
-              detail={detail}
-              notes={snapshot.notes}
-              heading={target.heading}
-              onOpen={open}
-            />
+            <VaultMarkdownPreview detail={detail} heading={target.heading} onOpen={open} />
           </div>
         )}
       </article>
-      {showInspector && (
-        <ReaderInspector
-          snapshot={snapshot}
-          detail={detail}
-          open={open}
-          action={action}
-          jump={(title) => scrollVaultHeading(body.current, title)}
-        />
-      )}
+      <AnimatePresence initial={false}>
+        {showInspector && (
+          <ReaderInspector
+            snapshot={snapshot}
+            detail={detail}
+            open={open}
+            markdown={currentEdit.editing ? currentEdit.draft : detail.body}
+            jump={(title, index) => {
+              const field = source.current;
+              if (!field) { scrollVaultHeading(body.current, title, index); return; }
+              const outline = vaultOutline(field.value)[index];
+              if (!outline || outline.from < 0) return;
+              field.focus();
+              field.setSelectionRange(outline.from, outline.to);
+              field.scrollTop = field.value.slice(0, outline.from).split("\n").length * 21;
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -422,7 +503,7 @@ function Metadata({ detail, snapshot }: { detail: VaultDetail; snapshot: VaultSn
   const [summary, setSummary] = useState(note.summaryIsFallback ? "" : note.summary);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const canEdit = note.id !== "90_System/catalog.md";
+  const canEdit = getVaultZoneEditPolicy(note).canUnlock;
   const syncForm = () => {
     setBase(detail);
     setStatus(note.status);
@@ -493,7 +574,7 @@ function Metadata({ detail, snapshot }: { detail: VaultDetail; snapshot: VaultSn
           .then(async () => {
             await useVaultStore.getState().reload(snapshot.vault.id);
             setEditing(false);
-            useAppStore.getState().showToast("元数据已保存");
+            useShellStore.getState().showToast("元数据已保存");
           })
           .catch((err: unknown) => {
             setError(vaultError(err));
@@ -574,279 +655,109 @@ function Metadata({ detail, snapshot }: { detail: VaultDetail; snapshot: VaultSn
   );
 }
 
-function ReaderInspector({
-  snapshot,
-  detail,
-  open,
-  jump,
-  action,
-}: {
+function ReaderInspector({ snapshot, detail, open, jump, markdown }: {
   snapshot: VaultSnapshot;
   detail: VaultDetail;
   open: OpenNote;
-  jump: (title: string) => void;
+  jump: (title: string, index: number) => void;
+  markdown: string;
+}) {
+  const [tab, setTab] = useState<"outline" | "meta" | "links" | "validation">("outline");
+  const outline = useMemo(() => vaultOutline(markdown), [markdown]);
+  const id = detail.note.id;
+  const issues = snapshot.health.issues.filter((issue) => issue.path === id);
+  const notes = new Map(snapshot.notes.map((note) => [note.id, note.title]));
+  const outbound = [...new Map(detail.references.filter((ref) => !ref.asset).map((ref) => [ref.raw, ref])).values()];
+  return (
+    <motion.aside
+      key="vault-reader-inspector"
+      initial={{ opacity: 0, x: 8 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 8 }}
+      transition={CRAFT_SPRING}
+      className="vault-reader-inspector craft-scroll"
+    >
+      <div className="vault-inspector-tabs" role="tablist" aria-label="笔记检查器">
+        {([["outline", "大纲"], ["meta", "属性"], ["links", "链接"], ["validation", "校验"]] as const).map(([key, title]) => (
+          <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{title}</button>
+        ))}
+      </div>
+      <div role="tabpanel" hidden={tab !== "outline"} className="vault-inspector-stack">
+        {outline.length ? outline.map((entry) => <button key={entry.index} style={{ paddingLeft: entry.level * 7 }} onClick={() => jump(entry.title, entry.index)}>{entry.title}</button>)
+          : <p className="vault-muted">暂无标题</p>}
+      </div>
+      <div role="tabpanel" hidden={tab !== "meta"} className="vault-inspector-stack">
+        <Metadata key={id} detail={detail} snapshot={snapshot} />
+        <p className="vault-muted">{detail.note.noteType} · {detail.note.charCount} 字</p>
+        <p className="vault-muted">创建 {detail.note.created || "—"} · 更新 {detail.note.updated || "—"}</p>
+        {detail.note.aliases?.length ? <p>别名 · {detail.note.aliases.join(" · ")}</p> : null}
+        {detail.note.rawSources?.length ? <p>来源 · {detail.note.rawSources.join(" · ")}</p> : null}
+        {detail.note.rawRelated?.length ? <p>关联 · {detail.note.rawRelated.join(" · ")}</p> : null}
+        {detail.note.publishedUrl && /^https?:\/\//u.test(detail.note.publishedUrl) && <a href={detail.note.publishedUrl} target="_blank" rel="noreferrer">查看发布原文</a>}
+      </div>
+      <div role="tabpanel" hidden={tab !== "links"} className="vault-inspector-stack">
+        <h3>反向链接 · {detail.backlinks.length}</h3>
+        {detail.backlinks.map((ref) => <button key={ref.noteId} onClick={() => open(ref.noteId)}><strong>{notes.get(ref.noteId) ?? ref.noteId}</strong><span>{ref.excerpt}</span></button>)}
+        <h3>出链 · {outbound.length}</h3>
+        {outbound.map((ref) => ref.noteId ? <button key={ref.raw} onClick={() => {
+          if (ref.noteId) open(ref.noteId, false, ref.heading ?? undefined);
+        }}>{ref.name}</button> : <span className="vault-muted" key={ref.raw}>{ref.name} · 未解析</span>)}
+        {!outbound.length && !detail.backlinks.length && <p className="vault-muted">暂无链接</p>}
+      </div>
+      <div role="tabpanel" hidden={tab !== "validation"} className="vault-inspector-stack">
+        <button onClick={() => void useVaultStore.getState().refreshHealth().catch((error) => useShellStore.getState().showToast(vaultError(error)))}>重新校验</button>
+        {!snapshot.health.validatorAvailable ? <p className="vault-muted">当前校验器不可用</p> : issues.length ? issues.map((issue, index) => (
+          <p key={index} className="vault-error">[{issue.code}] {issue.message}</p>
+        )) : <p className="vault-muted">当前笔记无校验问题</p>}
+      </div>
+    </motion.aside>
+  );
+}
+
+function NoteActions({ snapshot, detail, open, action }: {
+  snapshot: VaultSnapshot;
+  detail: VaultDetail;
+  open: OpenNote;
   action: (action: VaultAction) => void;
 }) {
-  const [tab, setTab] = useState<"relations" | "ai" | "meta" | "tools">("relations");
   const [editors, setEditors] = useState<Awaited<ReturnType<typeof vaultApi.editors>>>([]);
   const [expanding, setExpanding] = useState(false);
-  const [syncingGit, setSyncingGit] = useState(false);
-
   const note = detail.note;
   const id = note.id;
-  const pack = snapshot.packages.find((p) => p.key === note.packageKey);
-  const noteIssues = useMemo(
-    () => snapshot.health.issues.filter((issue) => issue.path === id),
-    [id, snapshot.health.issues]
-  );
-
-  useEffect(() => {
-    void vaultApi.editors().then(setEditors).catch(() => setEditors([]));
-  }, []);
-
-  const notes = new Map(snapshot.notes.map((n) => [n.id, n]));
-  const edges = snapshot.edges.filter((edge) => edge.from === id || edge.to === id);
-  const roles = [
-    [
-      "上游素材",
-      edges
-        .filter(
-          (edge) =>
-            edge.to === id &&
-            (edge.kind === "source_to_knowledge" || edge.kind === "source_to_output")
-        )
-        .map((edge) => edge.from),
-    ],
-    [
-      "上游知识",
-      edges
-        .filter((edge) => edge.to === id && edge.kind === "knowledge_to_output")
-        .map((edge) => edge.from),
-    ],
-    [
-      "下游知识",
-      edges
-        .filter((edge) => edge.from === id && edge.kind === "source_to_knowledge")
-        .map((edge) => edge.to),
-    ],
-    [
-      "下游产出",
-      edges
-        .filter(
-          (edge) =>
-            edge.from === id &&
-            ["knowledge_to_output", "source_to_output"].includes(edge.kind)
-        )
-        .map((edge) => edge.to),
-    ],
-    [
-      "同层关联",
-      edges
-        .filter((edge) => edge.kind === "peer_reference")
-        .map((edge) => (edge.to === id ? edge.from : edge.to)),
-    ],
-    [
-      "所属 MOC",
-      edges
-        .filter((edge) => edge.kind === "moc_membership" && edge.to === id)
-        .map((edge) => edge.from),
-    ],
-  ] as const;
-
-  const links = (ids: string[]) =>
-    [...new Set(ids)].map((path) => (
-      <button key={path} onClick={() => open(path)}>
-        {notes.get(path)?.title ?? path}
-      </button>
-    ));
-  const context = [...note.outgoing, ...note.incoming].filter(
-    (path) => notes.get(path)?.role === "context"
-  );
-
-  const handleExpandIdea = async () => {
+  const pack = detail.package;
+  const toast = useShellStore.getState().showToast;
+  const expand = async () => {
     if (expanding) return;
     setExpanding(true);
     try {
-      const created = await vaultWrites.expandIdea(snapshot.vault.id, id);
+      const result = await vaultWrites.expandIdea(snapshot.vault.id, id);
       await useVaultStore.getState().reload(snapshot.vault.id);
-      useAppStore.getState().showToast("已扩写公众号 + 小红书双平台草稿包");
-      open(created.wechatId);
-    } catch (err: unknown) {
-      useAppStore.getState().showToast(vaultError(err));
+      if (result.llmWarning) toast(result.llmWarning);
+      open(result.wechatId);
+    } catch (error) {
+      toast(vaultError(error));
     } finally {
       setExpanding(false);
     }
   };
-
   return (
-    <aside className="vault-reader-inspector craft-scroll select-none">
-      <div className="vault-inspector-tabs">
-        {(
-          [
-            ["relations", "血缘"],
-            ["ai", "AI 编排"],
-            ["meta", "详情"],
-            ["tools", "工具"],
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            className={tab === k ? "active" : ""}
-            onClick={() => setTab(k)}
-          >
-            {label}
-          </button>
-        ))}
+    <details className="vault-note-actions" onToggle={(event) => {
+      if (event.currentTarget.open && !editors.length) void vaultApi.editors().then(setEditors).catch(() => undefined);
+    }}>
+      <summary>笔记操作</summary>
+      <div className="vault-inline">
+        {note.zone === "00_Inbox" && <button onClick={() => action({ kind: "triage", noteIds: [id] })}><Sparkles size={13} /> AI 精读审批</button>}
+        {note.subZone === "ideas" && <button disabled={expanding} onClick={() => void expand()}><Sparkles size={13} /> {expanding ? "正在扩写…" : "AI 扩写双平台"}</button>}
+        {pack?.stage === "drafts" && <button onClick={() => action({ kind: "publish", package: pack })}><Send size={13} /> 登记发布</button>}
+        <button onClick={() => action({ kind: "thought", note })}>衍生观点</button>
+        <button onClick={() => action({ kind: "idea", note })}>衍生选题</button>
+        <button onClick={() => action({ kind: "draft", note })}>新建草稿包</button>
+        <button onClick={() => void copyInstruction(`[[${note.stem}]]`)}>复制双链</button>
+        <button onClick={() => void copyInstruction(`请使用 kb-curator 阅读并整理：${id}`)}>复制 Agent 指令</button>
+        <button onClick={() => downloadMarkdownFile(note.stem, detail.body)}><Download size={13} /> 导出 Markdown</button>
+        <button onClick={() => void useVaultStore.getState().syncGit("sync").then(toast).catch((error) => toast(vaultError(error)))}><GitBranch size={13} /> Git 同步</button>
+        {editors.map((editor) => <button key={editor.id} onClick={() => void vaultApi.openExternal(snapshot.vault.id, id, editor.id).catch((error) => toast(vaultError(error)))}><ExternalLink size={13} /> 在 {editor.name} 中打开</button>)}
       </div>
-
-      {tab === "relations" && (
-        <>
-          {roles
-            .filter(([, ids]) => ids.length > 0)
-            .map(([title, ids]) => (
-              <details key={title} open>
-                <summary>
-                  {title} · {ids.length}
-                </summary>
-                {links(ids)}
-              </details>
-            ))}
-          {context.length > 0 && (
-            <details>
-              <summary>上下文</summary>
-              {links(context)}
-            </details>
-          )}
-          <details open>
-            <summary>反向链接 · {detail.backlinks.length}</summary>
-            {detail.backlinks.map((ref) => (
-              <button key={ref.noteId} onClick={() => open(ref.noteId)}>
-                <strong>{notes.get(ref.noteId)?.title}</strong>
-                <span>{ref.excerpt}</span>
-              </button>
-            ))}
-          </details>
-          <details open>
-            <summary>大纲 · {detail.outline.length}</summary>
-            {detail.outline.map((heading) => (
-              <button
-                key={heading.index}
-                onClick={() => jump(heading.title)}
-                style={{ paddingLeft: 6 + (heading.level ?? 1) * 7 }}
-              >
-                {heading.title}
-              </button>
-            ))}
-          </details>
-        </>
-      )}
-
-      {tab === "ai" && (
-        <div className="vault-inspector-stack">
-          {note.zone === "00_Inbox" && (
-            <button
-              className="vault-primary"
-              onClick={() => action({ kind: "triage", noteIds: [id] })}
-            >
-              <Sparkles size={13} /> 运行 AI 精读审批流
-            </button>
-          )}
-          {note.subZone === "ideas" && (
-            <button
-              className="vault-primary"
-              disabled={expanding}
-              onClick={() => void handleExpandIdea()}
-            >
-              <Sparkles size={13} /> {expanding ? "正在扩写双平台…" : "AI 一键扩写公众号+小红书"}
-            </button>
-          )}
-          {pack?.stage === "drafts" && (
-            <button
-              className="vault-primary"
-              onClick={() => action({ kind: "publish", package: pack })}
-            >
-              <Send size={13} /> 登记发布到 published
-            </button>
-          )}
-          <button onClick={() => action({ kind: "thought", note })}>基于此文衍生观点</button>
-          <button onClick={() => action({ kind: "idea", note })}>基于此文立项选题</button>
-          <button onClick={() => action({ kind: "draft", note })}>新建双平台草稿包</button>
-          <button onClick={() => void copyInstruction(`请使用 kb-curator 阅读并整理：${id}`)}>
-            复制 Agent 整理指令
-          </button>
-        </div>
-      )}
-
-      {tab === "meta" && (
-        <div className="vault-inspector-stack">
-          <p className="vault-muted">类型：{note.noteType || "-"}</p>
-          <p className="vault-muted">状态：{note.status || "-"}</p>
-          <p className="vault-muted">创建：{note.created || "-"}</p>
-          <p className="vault-muted">更新：{note.updated || "-"}</p>
-          <p className="vault-muted">字数：{note.charCount}</p>
-          {note.publishedAt && <p className="vault-muted">发布日期：{note.publishedAt}</p>}
-          {note.publishedUrl && (
-            <a href={note.publishedUrl} target="_blank" rel="noreferrer">
-              查看发布原文
-            </a>
-          )}
-          <details open>
-            <summary>校验问题 · {noteIssues.length}</summary>
-            {noteIssues.length === 0 ? (
-              <p className="vault-muted">当前笔记校验通过 ✓</p>
-            ) : (
-              noteIssues.map((iss, idx) => (
-                <p key={idx} className="vault-error">
-                  [{iss.code}] {iss.message}
-                </p>
-              ))
-            )}
-          </details>
-        </div>
-      )}
-
-      {tab === "tools" && (
-        <div className="vault-inspector-stack">
-          <button onClick={() => void copyInstruction(`[[${note.stem}]]`)}>
-            <Link2 size={13} /> 复制双链 [[{note.stem}]]
-          </button>
-          <button
-            onClick={() => {
-              downloadMarkdownFile(note.stem, detail.body);
-              useAppStore.getState().showToast(`已导出 ${note.stem}.md`);
-            }}
-          >
-            <Download size={13} /> 导出 Markdown
-          </button>
-          <button
-            disabled={syncingGit}
-            onClick={() => {
-              setSyncingGit(true);
-              void useVaultStore
-                .getState()
-                .syncGit("sync")
-                .then((msg) => useAppStore.getState().showToast(msg))
-                .catch((err: unknown) => useAppStore.getState().showToast(vaultError(err)))
-                .finally(() => setSyncingGit(false));
-            }}
-          >
-            <GitBranch size={13} /> {syncingGit ? "Git 同步中…" : "Git Pull / Push 同步"}
-          </button>
-          {editors.map((editor) => (
-            <button
-              key={editor.id}
-              onClick={() =>
-                void vaultApi
-                  .openExternal(snapshot.vault.id, id, editor.id)
-                  .catch((err: unknown) => useAppStore.getState().showToast(vaultError(err)))
-              }
-            >
-              <ExternalLink size={13} />
-              在 {editor.name} 中打开
-            </button>
-          ))}
-        </div>
-      )}
-    </aside>
+    </details>
   );
 }

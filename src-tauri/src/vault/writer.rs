@@ -246,6 +246,12 @@ fn transaction(
         .iter()
         .filter(|i| i.severity == "error")
         .collect();
+    let catalog_path = root.join("90_System/catalog.md");
+    let catalog_before = match fs::read(&catalog_path) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(failure("IO", e)),
+    };
     let mut committed = Vec::new();
     let mut created_dirs = Vec::new();
     let mut moved = false;
@@ -352,6 +358,25 @@ fn transaction(
                 let _ = fs::remove_dir(&dir);
             }
             if validated {
+                let catalog_after = match fs::read(&catalog_path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => {
+                        conflicts.push(json!({"path": "90_System/catalog.md", "error": failure("IO", e)}));
+                        None
+                    }
+                };
+                if catalog_after != catalog_before {
+                    let restore_catalog = match (&catalog_before, &catalog_after) {
+                        (Some(old), Some(cur)) => atomic(&catalog_path, old, Some(cur)),
+                        (Some(old), None) => atomic(&catalog_path, old, None),
+                        (None, Some(_)) => fs::remove_file(&catalog_path).map_err(|e| failure("IO", e)),
+                        (None, None) => Ok(()),
+                    };
+                    if let Err(error) = restore_catalog {
+                        conflicts.push(json!({"path": "90_System/catalog.md", "error": error}));
+                    }
+                }
                 let restored = runtime.health(root, false);
                 if !restored.validator_available {
                     return Err(failure(
@@ -437,6 +462,34 @@ pub struct Fields {
     summary: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ZoneEditRole {
+    Creation,
+    Protected,
+    ReadOnly,
+}
+
+pub(crate) fn zone_edit_role(note_id: &str) -> ZoneEditRole {
+    if matches!(
+        note_id,
+        "90_System/catalog.md" | "AGENTS.md" | "CLAUDE.md"
+    ) || note_id.starts_with("90_System/templates/")
+    {
+        return ZoneEditRole::ReadOnly;
+    }
+    if note_id.starts_with("30_Me/")
+        || note_id.starts_with("40_Content/ideas/")
+        || note_id.starts_with("40_Content/drafts/")
+    {
+        return ZoneEditRole::Creation;
+    }
+    ZoneEditRole::Protected
+}
+
+pub(crate) fn is_system_readonly_note(note_id: &str) -> bool {
+    zone_edit_role(note_id) == ZoneEditRole::ReadOnly
+}
+
 pub fn update(
     runtime: &mut Runtime,
     vault_id: &str,
@@ -449,8 +502,8 @@ pub fn update(
         .map_err(|e| failure("INVALID_INPUT", e))?
         .root_path
         .clone();
-    if note_id == "90_System/catalog.md" {
-        return Err(failure("INVALID_INPUT", "自动目录由校验器维护"));
+    if is_system_readonly_note(note_id) {
+        return Err(failure("INVALID_INPUT", "系统只读文档不可修改元数据"));
     }
     let inbox = note_id.starts_with("00_Inbox/");
     let mut edits = BTreeMap::new();
@@ -515,38 +568,28 @@ pub fn update_body(
         .map_err(|e| failure("INVALID_INPUT", e))?
         .root_path
         .clone();
-    if matches!(
-        note_id,
-        "90_System/catalog.md" | "AGENTS.md" | "CLAUDE.md"
-    ) || note_id.starts_with("90_System/templates/")
-    {
+    if is_system_readonly_note(note_id) {
         return Err(failure("INVALID_INPUT", "系统只读文档不可修改正文"));
     }
     let path = source(runtime, note_id)?;
     let old = load_expected_with_note(runtime, &root, note_id, &path, expected_hash)?;
     let original = std::str::from_utf8(&old).map_err(|e| failure("INVALID_INPUT", e))?;
-    let new_text = if let Some((open, header, close, _old_body)) = index::split_header(original) {
+    let new_text = if let Some((open, header, close, old_body)) = index::split_header(original) {
         let newline = if open.ends_with("\r\n") { "\r\n" } else { "\n" };
         let header_only = format!("{open}{header}{close}");
         let updated_header = edit(&header_only, BTreeMap::from([("updated", Field::Scalar(today()))]))?;
-        let trimmed = body_markdown.trim_matches(['\r', '\n']);
-        if trimmed.is_empty() {
+        let body = body_markdown.replace("\r\n", "\n").replace('\n', newline);
+        if body.is_empty() {
             updated_header
         } else {
-            let normalized = trimmed.replace("\r\n", "\n").replace('\n', newline);
-            format!("{updated_header}{newline}{normalized}{newline}")
+            let separator = if old_body.is_empty() || old_body.starts_with(newline) { newline } else { "" };
+            let ending = if body.ends_with(newline) { "" } else { newline };
+            format!("{updated_header}{separator}{body}{ending}")
         }
     } else {
         let newline = if original.contains("\r\n") { "\r\n" } else { "\n" };
-        let trimmed = body_markdown.trim_matches(['\r', '\n']);
-        if trimmed.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "{}{newline}",
-                trimmed.replace("\r\n", "\n").replace('\n', newline)
-            )
-        }
+        let body = body_markdown.replace("\r\n", "\n").replace('\n', newline);
+        if !body.is_empty() && !body.ends_with(newline) { format!("{body}{newline}") } else { body }
     };
     transaction(
         runtime,
@@ -948,6 +991,7 @@ pub fn execute_triage_plan(
         return Err(failure("INVALID_INPUT", "至少需要一条审批决策"));
     }
 
+    let mut seen_sources = HashSet::new();
     let mut extra_stems = HashSet::new();
     let mut changes: Vec<Change> = Vec::new();
     let mut moc_additions: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
@@ -973,6 +1017,9 @@ pub fn execute_triage_plan(
         if !decision.source_note_id.starts_with("00_Inbox/") {
             return Err(failure("INVALID_INPUT", "仅支持对 00_Inbox 中的笔记执行入库审批"));
         }
+        if !seen_sources.insert(decision.source_note_id.clone()) {
+            return Err(failure("INVALID_INPUT", "同一批次包含重复的待审批笔记"));
+        }
         let src_path = source(runtime, &decision.source_note_id)?;
         let old_bytes = load_expected_with_note(
             runtime,
@@ -995,23 +1042,87 @@ pub fn execute_triage_plan(
                 .and_then(|s| s.to_str())
                 .ok_or_else(|| failure("INVALID_INPUT", "无效文件名"))?;
             let mut archive_rel = format!("90_System/archive/{fname}");
-            if root.join(&archive_rel).exists() {
+            if root.join(&archive_rel).exists()
+                || changes.iter().any(|c| c.path == root.join(&archive_rel))
+            {
                 let stem = Path::new(fname)
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or("archive");
                 archive_rel = format!("90_System/archive/{stem}-{}.md", today());
             }
+            let orig_note = runtime
+                .index
+                .notes
+                .iter()
+                .find(|n| n.id == decision.source_note_id);
+            let archive_title = if !decision.title.trim().is_empty() && valid_text(&decision.title)
+            {
+                decision.title.trim().to_string()
+            } else {
+                orig_note
+                    .map(|n| n.title.clone())
+                    .filter(|t| !t.trim().is_empty() && valid_text(t))
+                    .unwrap_or_else(|| {
+                        Path::new(fname)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("归档笔记")
+                            .to_string()
+                    })
+            };
+            let archive_summary =
+                if !decision.summary.trim().is_empty() && valid_text(&decision.summary) {
+                    decision.summary.trim().to_string()
+                } else {
+                    orig_note
+                        .filter(|n| !n.summary_is_fallback && !n.summary.trim().is_empty())
+                        .map(|n| n.summary.clone())
+                        .unwrap_or_else(|| "从收件箱淘汰归档。".to_string())
+                };
+            let archive_tags = if !decision.tags.is_empty()
+                && decision.tags.iter().all(|t| !t.trim().is_empty() && valid_text(t))
+            {
+                decision.tags.clone()
+            } else if let Some(existing) = orig_note.filter(|n| !n.tags.is_empty()) {
+                existing.tags.clone()
+            } else {
+                vec!["系统/归档".to_string()]
+            };
+            let created_date = orig_note
+                .map(|n| n.created.as_str())
+                .filter(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
+                .unwrap_or(&today())
+                .to_string();
+
             let archived_text = if index::split_header(&old_text).is_some() {
                 edit(
                     &old_text,
                     BTreeMap::from([
+                        ("title", Field::Scalar(archive_title)),
                         ("status", Field::Scalar("archived".into())),
+                        ("tags", Field::List(archive_tags)),
+                        ("summary", Field::Scalar(archive_summary)),
+                        ("created", Field::Scalar(created_date)),
                         ("updated", Field::Scalar(today())),
                     ]),
                 )?
             } else {
-                old_text.clone()
+                let (tpl, _) = template(&root, "inbox", &archive_title)?;
+                let edited = edit(
+                    &tpl,
+                    BTreeMap::from([
+                        ("title", Field::Scalar(archive_title)),
+                        ("status", Field::Scalar("archived".into())),
+                        ("tags", Field::List(archive_tags)),
+                        ("summary", Field::Scalar(archive_summary)),
+                        ("created", Field::Scalar(created_date)),
+                        ("updated", Field::Scalar(today())),
+                    ]),
+                )?;
+                let (open, meta, close, _body) =
+                    index::split_header(&edited).expect("edited template retains delimiters");
+                format!("{open}{meta}{close}\n{}\n", old_text.trim())
             };
             changes.push(Change {
                 path: root.join(&archive_rel),
@@ -1161,8 +1272,9 @@ pub fn execute_triage_plan(
                     || card.summary.trim().is_empty()
                     || !valid_text(&card.summary)
                     || card.tags.is_empty()
+                    || card.tags.iter().any(|t| t.trim().is_empty() || !valid_text(t))
                 {
-                    return Err(failure("INVALID_INPUT", "拆解知识卡必须包含标题、摘要和标签"));
+                    return Err(failure("INVALID_INPUT", "拆解知识卡必须包含有效标题、摘要和标签"));
                 }
                 let (moc_id, moc_stem) = runtime
                     .index
@@ -1218,7 +1330,22 @@ pub fn execute_triage_plan(
         }
 
         if let Some(derived_out) = &decision.derived_output {
-            if derived_out.enabled && !derived_out.title.trim().is_empty() {
+            if derived_out.enabled {
+                if derived_out.title.trim().is_empty()
+                    || !valid_text(&derived_out.title)
+                    || derived_out.summary.trim().is_empty()
+                    || !valid_text(&derived_out.summary)
+                    || derived_out.angle.as_ref().is_some_and(|a| !valid_text(a))
+                    || derived_out
+                        .platforms
+                        .as_ref()
+                        .is_some_and(|p| p.iter().any(|x| !matches!(x.as_str(), "wechat" | "xhs")))
+                {
+                    return Err(failure(
+                        "INVALID_INPUT",
+                        "衍生笔记必须包含有效标题、摘要，且角度与平台格式合法",
+                    ));
+                }
                 let out_dir = match derived_out.kind.as_str() {
                     "thought" => "30_Me/thoughts",
                     "idea" => "40_Content/ideas",
@@ -1337,11 +1464,17 @@ pub fn save_extracted_capture(
     vault_id: &str,
     input: ExtractedCaptureInput,
 ) -> Result<Value> {
+    const MAX_CAPTURE_ASSETS: usize = 64;
+    const MAX_CAPTURE_ASSET_BYTES: usize = 25 * 1024 * 1024;
+
     let root = runtime
         .mounted(vault_id)
         .map_err(|e| failure("INVALID_INPUT", e))?
         .root_path
         .clone();
+    if input.assets.len() > MAX_CAPTURE_ASSETS {
+        return Err(failure("INVALID_INPUT", "单次提取附件数量超过上限（最多 64 个）"));
+    }
     if !input.force {
         if let Some(url) = input.source_url.as_deref().filter(|u| !u.trim().is_empty()) {
             if let Some(existing) = runtime.index.notes.iter().find(|note| {
@@ -1353,56 +1486,123 @@ pub fn save_extracted_capture(
         }
     }
 
+    let stem_raw = Path::new(&input.filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let clean_stem = safe_name(stem_raw).trim_matches('.').trim().to_string();
+    if clean_stem.is_empty() {
+        return Err(failure("INVALID_INPUT", "提取包文件名无效"));
+    }
+
+    let force_existing_rel = format!("00_Inbox/{clean_stem}.md");
+    let (note_rel, abs_note, _note_stem, old_note) =
+        if input.force && root.join(&force_existing_rel).is_file() {
+            let abs = root.join(&force_existing_rel);
+            let old = fs::read(&abs).ok();
+            (force_existing_rel, abs, clean_stem, old)
+        } else {
+            let mut extra_stems = HashSet::new();
+            let (rel, abs, stem) =
+                unique_path_with_stems(&root, "00_Inbox", &clean_stem, false, &mut extra_stems)?;
+            (rel, abs, stem, None)
+        };
+
     let ym = current_ym();
+    let asset_dir = format!("90_System/assets/{ym}");
     let mut changes: Vec<Change> = Vec::new();
     let mut markdown = input.markdown;
+    let mut seen_assets: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut planned_asset_paths: HashSet<PathBuf> = HashSet::new();
 
     for asset in input.assets {
         let fname = Path::new(&asset.filename)
             .file_name()
             .and_then(|s| s.to_str())
+            .filter(|s| {
+                *s == asset.filename && !s.is_empty() && !s.starts_with('.') && valid_text(s)
+            })
             .ok_or_else(|| failure("INVALID_INPUT", "无效资源文件名"))?;
         if super::protocol::mime(fname).is_none() {
             return Err(failure("INVALID_INPUT", format!("不支持的附件格式：{fname}")));
         }
-        let bytes = crate::db::decode_base64(&asset.base64_data)
+        let bytes = super::base64::decode_base64(&asset.base64_data)
             .map_err(|e| failure("INVALID_INPUT", e))?;
-        let rel_asset = format!("90_System/assets/{ym}/{fname}");
-        let abs_asset = root.join(&rel_asset);
-        let old = fs::read(&abs_asset).ok();
-        changes.push(Change {
-            path: abs_asset,
-            old,
-            new: Some(bytes),
-        });
+        if bytes.len() > MAX_CAPTURE_ASSET_BYTES {
+            return Err(failure(
+                "INVALID_INPUT",
+                format!("附件体积超过 25MB 限制：{fname}"),
+            ));
+        }
+        if let Some(prev_bytes) = seen_assets.get(fname) {
+            if prev_bytes == &bytes {
+                continue;
+            }
+            return Err(failure("INVALID_INPUT", format!("附件文件名重复：{fname}")));
+        }
+        seen_assets.insert(fname.to_string(), bytes.clone());
+
+        let hash8 = &super::index::sha(&bytes)[..8];
+        let mut target_fname = format!("{hash8}-{fname}");
+        let mut rel_asset = format!("{asset_dir}/{target_fname}");
+        let mut abs_asset = root.join(&rel_asset);
+        let mut existing_disk = fs::read(&abs_asset).ok();
+        let mut skip_write = false;
+
+        if let Some(ref on_disk) = existing_disk {
+            if on_disk == &bytes {
+                skip_write = true;
+            } else {
+                let asset_stem = Path::new(fname)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("asset");
+                let ext = Path::new(fname)
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("");
+                let mut suffix = 2usize;
+                loop {
+                    let candidate_name = if ext.is_empty() {
+                        format!("{hash8}-{asset_stem}-{suffix}")
+                    } else {
+                        format!("{hash8}-{asset_stem}-{suffix}.{ext}")
+                    };
+                    let candidate_rel = format!("{asset_dir}/{candidate_name}");
+                    let candidate_abs = root.join(&candidate_rel);
+                    let disk_match = fs::read(&candidate_abs).ok();
+                    if disk_match.as_deref() == Some(bytes.as_slice()) {
+                        target_fname = candidate_name;
+                        rel_asset = candidate_rel;
+                        abs_asset = candidate_abs;
+                        skip_write = true;
+                        break;
+                    }
+                    if disk_match.is_none() && !planned_asset_paths.contains(&candidate_abs) {
+                        target_fname = candidate_name;
+                        rel_asset = candidate_rel;
+                        abs_asset = candidate_abs;
+                        existing_disk = None;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
+        }
+        let _ = target_fname;
+
+        if !skip_write && planned_asset_paths.insert(abs_asset.clone()) {
+            changes.push(Change {
+                path: abs_asset,
+                old: existing_disk,
+                new: Some(bytes),
+            });
+        }
         markdown = markdown
             .replace(&format!("![[assets/{fname}"), &format!("![[{rel_asset}"))
             .replace(&format!("(assets/{fname})"), &format!("({rel_asset})"));
     }
 
-    let stem_raw = Path::new(&input.filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("capture");
-    let clean_stem = safe_name(stem_raw);
-    let mut note_rel = format!("00_Inbox/{clean_stem}.md");
-    if !input.force && root.join(&note_rel).exists() {
-        let mut suffix = 2usize;
-        loop {
-            let candidate = format!("00_Inbox/{clean_stem}-{suffix}.md");
-            if !root.join(&candidate).exists() {
-                note_rel = candidate;
-                break;
-            }
-            suffix += 1;
-        }
-    }
-    let abs_note = root.join(&note_rel);
-    let old_note = if input.force {
-        fs::read(&abs_note).ok()
-    } else {
-        None
-    };
     changes.push(Change {
         path: abs_note,
         old: old_note,
@@ -1493,8 +1693,7 @@ pub fn publish(
         return Err(failure("INVALID_INPUT", "请选择草稿内容包"));
     };
     if NaiveDate::parse_from_str(date, "%Y-%m-%d").is_err()
-        || crate::markdown::sanitize_link_url(url).is_none()
-        || !(url.starts_with("https://") || url.starts_with("http://"))
+        || !tauri::Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some())
         || !valid_text(url)
     {
         return Err(failure("INVALID_INPUT", "发布日期或 URL 无效"));

@@ -5,20 +5,19 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     os::unix::fs::PermissionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     time::Duration,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct AgentConfig {
     pub provider: String, // "openai-compatible" | "anthropic" | "cli"
     pub api_base_url: String,
     pub api_key: String,
     pub model: String,
     pub cli_command: String,
-    pub auto_git_sync: bool,
 }
 
 impl Default for AgentConfig {
@@ -29,81 +28,111 @@ impl Default for AgentConfig {
             api_key: String::new(),
             model: "gpt-4o-mini".into(),
             cli_command: "claude".into(),
-            auto_git_sync: false,
         }
     }
 }
 
+pub fn validate_cli_command(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    match trimmed {
+        "claude" | "codex" => Ok(trimmed.to_string()),
+        _ => Err("仅允许使用白名单 CLI 命令（claude 或 codex）".into()),
+    }
+}
+
+pub fn validate_api_key(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("尚未配置 AI API Key".into());
+    }
+    if trimmed
+        .chars()
+        .any(|c| !c.is_ascii() || c.is_ascii_control() || c.is_ascii_whitespace())
+    {
+        return Err("API Key 仅允许 ASCII 可打印字符，不能包含空白或控制字符".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn validate_api_base_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("API Base URL 不能为空且不能包含空白或控制字符".into());
+    }
+    let url = tauri::Url::parse(trimmed).map_err(|_| "API Base URL 格式无效".to_string())?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err("API Base URL 必须使用 http:// 或 https:// 协议".into());
+    }
+    Ok(trimmed.to_string())
+}
+
 impl AgentConfig {
-    pub fn effective(&self) -> Self {
-        let mut cfg = self.clone();
-        if let Ok(v) = std::env::var("KB_AI_PROVIDER") {
-            let clean = v.trim();
-            if !clean.is_empty() {
-                cfg.provider = clean.to_string();
+    pub fn apply_update(&mut self, config: UpdateAgentConfigInput) -> Result<(), String> {
+        if let Some(p) = config.provider {
+            if !matches!(p.as_str(), "openai-compatible" | "anthropic" | "cli") {
+                return Err("不支持的 AI 提供方".into());
+            }
+            self.provider = p;
+        }
+        if let Some(url) = config.api_base_url {
+            let trimmed = url.trim();
+            if !trimmed.is_empty() || self.provider != "cli" {
+                self.api_base_url = validate_api_base_url(trimmed)?;
+            } else {
+                self.api_base_url.clear();
             }
         }
-        if let Ok(v) = std::env::var("KB_AI_BASE_URL") {
-            let clean = v.trim();
-            if !clean.is_empty() {
-                cfg.api_base_url = clean.to_string();
+        if config.clear_api_key == Some(true) {
+            self.api_key.clear();
+        } else if let Some(key) = config.api_key {
+            if key.chars().any(char::is_control) {
+                return Err("API Key 不能包含控制或换行字符".into());
+            }
+            let trimmed = key.trim();
+            if !trimmed.is_empty() {
+                self.api_key = validate_api_key(trimmed)?;
             }
         }
-        if let Ok(v) = std::env::var("KB_AI_API_KEY") {
-            let clean = v.trim();
-            if !clean.is_empty() {
-                cfg.api_key = clean.to_string();
+        if let Some(model) = config.model {
+            let trimmed = model.trim();
+            if trimmed.chars().any(char::is_control) || (self.provider != "cli" && trimmed.is_empty()) {
+                return Err("模型名称无效".into());
+            }
+            self.model = trimmed.to_string();
+        }
+        if let Some(cli) = config.cli_command {
+            if self.provider == "cli" || !cli.trim().is_empty() {
+                self.cli_command = validate_cli_command(&cli)?;
             }
         }
-        if let Ok(v) = std::env::var("KB_AI_MODEL") {
-            let clean = v.trim();
-            if !clean.is_empty() {
-                cfg.model = clean.to_string();
-            }
-        }
-        if let Ok(v) = std::env::var("KB_AI_CLI_COMMAND") {
-            let clean = v.trim();
-            if !clean.is_empty() {
-                cfg.cli_command = clean.to_string();
-            }
-        }
-        if let Ok(v) = std::env::var("KB_GIT_AUTO_SYNC") {
-            if matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes") {
-                cfg.auto_git_sync = true;
-            }
-        }
-        cfg
+        Ok(())
     }
 
     pub fn is_llm_configured(&self) -> bool {
-        let eff = self.effective();
-        match eff.provider.as_str() {
-            "cli" => !eff.cli_command.trim().is_empty(),
-            _ => !eff.api_key.trim().is_empty() && !eff.api_base_url.trim().is_empty(),
+        match self.provider.as_str() {
+            "cli" => validate_cli_command(&self.cli_command).is_ok(),
+            _ => validate_api_key(&self.api_key).is_ok() && validate_api_base_url(&self.api_base_url).is_ok(),
         }
     }
 
     pub fn to_dto(&self) -> AgentConfigDto {
-        let eff = self.effective();
-        let preview = if eff.api_key.len() > 8 {
-            format!(
-                "{}••••{}",
-                &eff.api_key[..4],
-                &eff.api_key[eff.api_key.len() - 4..]
-            )
-        } else if !eff.api_key.is_empty() {
+        let chars: Vec<char> = self.api_key.chars().collect();
+        let preview = if chars.len() > 8 {
+            let prefix: String = chars[..4].iter().collect();
+            let suffix: String = chars[chars.len() - 4..].iter().collect();
+            format!("{prefix}••••{suffix}")
+        } else if !chars.is_empty() {
             "••••••••".into()
         } else {
             String::new()
         };
         AgentConfigDto {
-            provider: eff.provider,
-            api_base_url: eff.api_base_url,
-            has_api_key: !eff.api_key.trim().is_empty(),
+            provider: self.provider.clone(),
+            api_base_url: self.api_base_url.clone(),
+            has_api_key: !self.api_key.trim().is_empty(),
             api_key_preview: preview,
-            model: eff.model,
-            cli_command: eff.cli_command,
-            auto_git_sync: eff.auto_git_sync,
+            model: self.model.clone(),
+            cli_command: self.cli_command.clone(),
         }
     }
 }
@@ -117,7 +146,6 @@ pub struct AgentConfigDto {
     pub api_key_preview: String,
     pub model: String,
     pub cli_command: String,
-    pub auto_git_sync: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -129,7 +157,6 @@ pub struct UpdateAgentConfigInput {
     pub clear_api_key: Option<bool>,
     pub model: Option<String>,
     pub cli_command: Option<String>,
-    pub auto_git_sync: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -174,6 +201,8 @@ pub struct InboxTriageProposalDto {
     pub distill_cards: Vec<DistillCardProposalDto>,
     pub derived_output: Option<DerivedOutputProposalDto>,
     pub generated_by: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub llm_warning: Option<String>,
 }
 
 fn read_context_snippet(root: &Path, rel: &str, max_chars: usize) -> String {
@@ -199,15 +228,11 @@ fn extract_json_object(raw: &str) -> Option<String> {
 }
 
 fn invoke_llm_json(cfg: &AgentConfig, login_path: &str, system_prompt: &str, user_prompt: &str) -> Result<Value, String> {
-    let eff = cfg.effective();
-    if eff.provider == "cli" {
-        let cmd_name = eff.cli_command.trim();
-        if cmd_name.is_empty() {
-            return Err("CLI 命令不能为空".into());
-        }
+    if cfg.provider == "cli" {
+        let cmd_name = validate_cli_command(&cfg.cli_command)?;
         let full_prompt = format!("{system_prompt}\n\n{user_prompt}\n\n请严格只输出一个合法 JSON 对象，不要包含额外说明。");
-        let mut command = Command::new(cmd_name);
-        if cmd_name.ends_with("claude") {
+        let mut command = Command::new(&cmd_name);
+        if cmd_name == "claude" {
             command.args(["-p", &full_prompt, "--output-format", "text"]);
         } else {
             command.args(["exec", &full_prompt]);
@@ -227,25 +252,23 @@ fn invoke_llm_json(cfg: &AgentConfig, login_path: &str, system_prompt: &str, use
         return serde_json::from_str(&json_str).map_err(|e| format!("解析 CLI JSON 失败：{e}"));
     }
 
-    if eff.api_key.trim().is_empty() {
-        return Err("尚未配置 AI API Key".into());
-    }
-
-    let base = eff.api_base_url.trim_end_matches('/');
-    let (url, headers, body) = if eff.provider == "anthropic" {
+    let clean_key = validate_api_key(&cfg.api_key)?;
+    let clean_base = validate_api_base_url(&cfg.api_base_url)?;
+    let base = clean_base.trim_end_matches('/');
+    let (url, headers, body) = if cfg.provider == "anthropic" {
         let endpoint = if base.ends_with("/v1") {
             format!("{base}/messages")
         } else {
             format!("{base}/v1/messages")
         };
         let payload = json!({
-            "model": eff.model,
+            "model": cfg.model,
             "max_tokens": 2400,
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}]
         });
         let hdrs = vec![
-            format!("x-api-key: {}", eff.api_key.trim()),
+            format!("x-api-key: {clean_key}"),
             "anthropic-version: 2023-06-01".to_string(),
             "content-type: application/json".to_string(),
         ];
@@ -257,7 +280,7 @@ fn invoke_llm_json(cfg: &AgentConfig, login_path: &str, system_prompt: &str, use
             format!("{base}/v1/chat/completions")
         };
         let payload = json!({
-            "model": eff.model,
+            "model": cfg.model,
             "temperature": 0.3,
             "response_format": { "type": "json_object" },
             "messages": [
@@ -266,11 +289,18 @@ fn invoke_llm_json(cfg: &AgentConfig, login_path: &str, system_prompt: &str, use
             ]
         });
         let hdrs = vec![
-            format!("Authorization: Bearer {}", eff.api_key.trim()),
+            format!("Authorization: Bearer {clean_key}"),
             "Content-Type: application/json".to_string(),
         ];
         (endpoint, hdrs, payload)
     };
+
+    for h in &headers {
+        if h.chars().any(char::is_control) {
+            return Err("请求头包含非法控制字符".into());
+        }
+    }
+    let _ = validate_api_base_url(&url)?;
 
     let tmp_dir = std::env::temp_dir();
     let cfg_path = tmp_dir.join(format!("xtcraft-curl-cfg-{}.txt", uuid::Uuid::new_v4()));
@@ -304,6 +334,7 @@ fn invoke_llm_json(cfg: &AgentConfig, login_path: &str, system_prompt: &str, use
             cfg_path.to_str().unwrap_or_default(),
             "--data-binary",
             &format!("@{}", body_path.display()),
+            "--",
             &url,
         ])
         .env("PATH", login_path);
@@ -318,7 +349,7 @@ fn invoke_llm_json(cfg: &AgentConfig, login_path: &str, system_prompt: &str, use
         let resp: Value = serde_json::from_slice(&output.stdout)
             .map_err(|e| format!("解析模型响应失败：{e}"))?;
 
-        let text = if eff.provider == "anthropic" {
+        let text = if cfg.provider == "anthropic" {
             resp["content"]
                 .as_array()
                 .and_then(|arr| arr.iter().find_map(|b| b["text"].as_str()))
@@ -480,24 +511,37 @@ fn heuristic_triage_proposal(
             platforms: vec!["wechat".into(), "xhs".into()],
         }),
         generated_by: "heuristic".into(),
+        llm_warning: None,
     }
 }
 
-pub fn propose_inbox_triage(
+pub struct PreparedTriageContext {
+    pub targets: Vec<index::Note>,
+    pub mocs: Vec<(String, String)>,
+    pub default_moc_id: String,
+    pub existing_tags: Vec<String>,
+    pub catalog_ctx: String,
+    pub profile_ctx: String,
+    pub cfg: AgentConfig,
+    pub login_path: String,
+}
+
+pub fn prepare_inbox_triage(
     runtime: &Runtime,
     vault_id: &str,
     note_ids: Option<Vec<String>>,
-) -> Result<Vec<InboxTriageProposalDto>, Value> {
+) -> Result<PreparedTriageContext, Value> {
     let vault = runtime
         .mounted(vault_id)
         .map_err(|e| writer::failure("INVALID_INPUT", e))?;
     let root = &vault.root_path;
 
-    let mut targets: Vec<&index::Note> = runtime
+    let mut targets: Vec<index::Note> = runtime
         .index
         .notes
         .iter()
         .filter(|n| n.zone == "00_Inbox" && n.id.matches('/').count() == 1)
+        .cloned()
         .collect();
     if let Some(filter) = note_ids.filter(|ids| !ids.is_empty()) {
         targets.retain(|n| filter.contains(&n.id));
@@ -505,23 +549,19 @@ pub fn propose_inbox_triage(
     targets.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
     targets.truncate(5);
 
-    if targets.is_empty() {
-        return Ok(vec![]);
-    }
-
-    let mocs: Vec<(&str, &str)> = runtime
+    let mocs: Vec<(String, String)> = runtime
         .index
         .notes
         .iter()
         .filter(|n| n.id.starts_with("20_Knowledge/moc/"))
-        .map(|n| (n.id.as_str(), n.title.as_str()))
+        .map(|n| (n.id.clone(), n.title.clone()))
         .collect();
     let default_moc_id = mocs
         .iter()
-        .find(|(id, _)| *id == "20_Knowledge/moc/知识库总览-MOC.md")
+        .find(|(id, _)| id == "20_Knowledge/moc/知识库总览-MOC.md")
         .or_else(|| mocs.first())
-        .map(|(id, _)| *id)
-        .unwrap_or("20_Knowledge/moc/知识库总览-MOC.md");
+        .map(|(id, _)| id.clone())
+        .unwrap_or_else(|| "20_Knowledge/moc/知识库总览-MOC.md".to_string());
 
     let existing_tags: Vec<String> = runtime
         .index
@@ -536,22 +576,42 @@ pub fn propose_inbox_triage(
         read_context_snippet(root, "30_Me/profile/个人档案.md", 1500),
         read_context_snippet(root, "30_Me/profile/写作风格与平台规范.md", 1500)
     );
-    let cfg = runtime.settings.agent.effective();
-    let use_llm = cfg.is_llm_configured();
+    let cfg = runtime.settings.agent.clone();
 
-    let mut proposals = Vec::with_capacity(targets.len());
-    for note in targets {
-        let mut proposal = heuristic_triage_proposal(note, default_moc_id, &existing_tags);
+    Ok(PreparedTriageContext {
+        targets,
+        mocs,
+        default_moc_id,
+        existing_tags,
+        catalog_ctx,
+        profile_ctx,
+        cfg,
+        login_path: runtime.login_path.clone(),
+    })
+}
+
+pub fn run_prepared_inbox_triage(ctx: PreparedTriageContext) -> Vec<InboxTriageProposalDto> {
+    if ctx.targets.is_empty() {
+        return vec![];
+    }
+
+    let use_llm = ctx.cfg.is_llm_configured();
+    let moc_list = ctx
+        .mocs
+        .iter()
+        .map(|(id, title)| format!("- {id} ({title})"))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut proposals = Vec::with_capacity(ctx.targets.len());
+    for note in &ctx.targets {
+        let mut proposal =
+            heuristic_triage_proposal(note, &ctx.default_moc_id, &ctx.existing_tags);
         if use_llm {
-            let moc_list = mocs
-                .iter()
-                .map(|(id, title)| format!("- {id} ({title})"))
-                .collect::<Vec<_>>()
-                .join("\n");
             let system_prompt = "你是 Blog-Notes 个人 AI 知识库的资深编辑部主任（执行 inbox-triage Phase 1）。\
             请精读笔记正文并结合知识库总目录、MOC 列表和作者个人档案，输出严格符合结构的 JSON 精读与入库提案。";
             let user_prompt = format!(
-                "【知识库 MOC 列表】\n{moc_list}\n\n【作者档案与写作规范摘要】\n{profile_ctx}\n\n【现有目录摘要】\n{catalog_ctx}\n\n\
+                "【知识库 MOC 列表】\n{moc_list}\n\n【作者档案与写作规范摘要】\n{}\n\n【现有目录摘要】\n{}\n\n\
                 【待精读笔记】\n路径：{}\n标题：{}\n标签：{:?}\n正文：\n{}\n\n\
                 请输出 JSON，字段包括：\n\
                 - corePoints: string[] (3-5条)\n\
@@ -566,87 +626,115 @@ pub fn propose_inbox_triage(
                 - suggestedStatus: \"seed\" | \"evergreen\"\n\
                 - distillCards: [{{ enabled: boolean, kind: \"concept\"|\"playbook\"|\"case\", title: string, summary: string, tags: string[], mocId: string, bodyMarkdown: string }}]\n\
                 - derivedOutput: {{ enabled: boolean, kind: \"thought\"|\"idea\", title: string, summary: string, angle: string, platforms: string[] }} | null",
+                ctx.profile_ctx,
+                ctx.catalog_ctx,
                 note.id,
                 note.title,
                 note.tags,
                 note.body.chars().take(6500).collect::<String>()
             );
 
-            if let Ok(val) = invoke_llm_json(&cfg, &runtime.login_path, system_prompt, &user_prompt) {
-                if let Some(arr) = val["corePoints"].as_array() {
-                    let items: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
-                    if !items.is_empty() { proposal.core_points = items; }
-                }
-                if let Some(arr) = val["engineeringDetails"].as_array() {
-                    let items: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
-                    if !items.is_empty() { proposal.engineering_details = items; }
-                }
-                if let Some(arr) = val["limitations"].as_array() {
-                    let items: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
-                    if !items.is_empty() { proposal.limitations = items; }
-                }
-                if let Some(s) = val["relevance"].as_str().filter(|s| !s.trim().is_empty()) {
-                    proposal.relevance = s.to_string();
-                }
-                if let Some(act) = val["recommendedAction"].as_str().filter(|a| matches!(*a, "keep_source" | "distill_knowledge" | "archive" | "keep_inbox")) {
-                    proposal.recommended_action = act.to_string();
-                }
-                if let Some(folder) = val["targetFolder"].as_str().filter(|f| matches!(*f, "10_Sources/articles" | "10_Sources/books" | "10_Sources/media" | "90_System/archive")) {
-                    proposal.target_folder = folder.to_string();
-                }
-                if let Some(s) = val["suggestedTitle"].as_str().filter(|s| !s.trim().is_empty()) {
-                    proposal.suggested_title = s.trim().to_string();
-                }
-                if let Some(s) = val["suggestedSummary"].as_str().filter(|s| !s.trim().is_empty()) {
-                    proposal.suggested_summary = s.trim().to_string();
-                }
-                if let Some(arr) = val["suggestedTags"].as_array() {
-                    let tags: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::trim).filter(|t| !t.is_empty() && *t != "待整理").map(str::to_owned)).collect();
-                    if !tags.is_empty() { proposal.suggested_tags = tags; }
-                }
-                if let Some(st) = val["suggestedStatus"].as_str().filter(|s| matches!(*s, "seed" | "evergreen")) {
-                    proposal.suggested_status = st.to_string();
-                }
-                if let Some(cards) = val["distillCards"].as_array() {
-                    let parsed: Vec<DistillCardProposalDto> = cards.iter().filter_map(|c| {
-                        let kind = c["kind"].as_str().filter(|k| matches!(*k, "concept" | "playbook" | "case"))?.to_string();
-                        let title = c["title"].as_str()?.trim().to_string();
-                        let summary = c["summary"].as_str()?.trim().to_string();
-                        if title.is_empty() || summary.is_empty() { return None; }
-                        let tags: Vec<String> = c["tags"].as_array().map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect()).filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| proposal.suggested_tags.clone());
-                        let moc_id = c["mocId"].as_str().filter(|id| mocs.iter().any(|(m, _)| m == id)).unwrap_or(default_moc_id).to_string();
-                        let body_markdown = c["bodyMarkdown"].as_str().unwrap_or_default().to_string();
-                        Some(DistillCardProposalDto {
-                            enabled: c["enabled"].as_bool().unwrap_or(true),
-                            kind,
-                            title,
-                            summary,
-                            tags,
-                            moc_id,
-                            body_markdown,
-                        })
-                    }).collect();
-                    if !parsed.is_empty() { proposal.distill_cards = parsed; }
-                }
-                if let Ok(derived) = serde_json::from_value::<DerivedOutputProposalDto>(val["derivedOutput"].clone()) {
-                    if !derived.title.trim().is_empty() {
-                        proposal.derived_output = Some(derived);
+            match invoke_llm_json(&ctx.cfg, &ctx.login_path, system_prompt, &user_prompt) {
+                Ok(val) => {
+                    if let Some(arr) = val["corePoints"].as_array() {
+                        let items: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                        if !items.is_empty() { proposal.core_points = items; }
                     }
+                    if let Some(arr) = val["engineeringDetails"].as_array() {
+                        let items: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                        if !items.is_empty() { proposal.engineering_details = items; }
+                    }
+                    if let Some(arr) = val["limitations"].as_array() {
+                        let items: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                        if !items.is_empty() { proposal.limitations = items; }
+                    }
+                    if let Some(s) = val["relevance"].as_str().filter(|s| !s.trim().is_empty()) {
+                        proposal.relevance = s.to_string();
+                    }
+                    if let Some(act) = val["recommendedAction"].as_str().filter(|a| matches!(*a, "keep_source" | "distill_knowledge" | "archive" | "keep_inbox")) {
+                        proposal.recommended_action = act.to_string();
+                    }
+                    if let Some(folder) = val["targetFolder"].as_str().filter(|f| matches!(*f, "10_Sources/articles" | "10_Sources/books" | "10_Sources/media" | "90_System/archive")) {
+                        proposal.target_folder = folder.to_string();
+                    }
+                    if let Some(s) = val["suggestedTitle"].as_str().filter(|s| !s.trim().is_empty()) {
+                        proposal.suggested_title = s.trim().to_string();
+                    }
+                    if let Some(s) = val["suggestedSummary"].as_str().filter(|s| !s.trim().is_empty()) {
+                        proposal.suggested_summary = s.trim().to_string();
+                    }
+                    if let Some(arr) = val["suggestedTags"].as_array() {
+                        let tags: Vec<String> = arr.iter().filter_map(|v| v.as_str().map(str::trim).filter(|t| !t.is_empty() && *t != "待整理").map(str::to_owned)).collect();
+                        if !tags.is_empty() { proposal.suggested_tags = tags; }
+                    }
+                    if let Some(st) = val["suggestedStatus"].as_str().filter(|s| matches!(*s, "seed" | "evergreen")) {
+                        proposal.suggested_status = st.to_string();
+                    }
+                    if let Some(cards) = val["distillCards"].as_array() {
+                        let parsed: Vec<DistillCardProposalDto> = cards.iter().filter_map(|c| {
+                            let kind = c["kind"].as_str().filter(|k| matches!(*k, "concept" | "playbook" | "case"))?.to_string();
+                            let title = c["title"].as_str()?.trim().to_string();
+                            let summary = c["summary"].as_str()?.trim().to_string();
+                            if title.is_empty() || summary.is_empty() { return None; }
+                            let tags: Vec<String> = c["tags"].as_array().map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect()).filter(|v: &Vec<String>| !v.is_empty()).unwrap_or_else(|| proposal.suggested_tags.clone());
+                            let moc_id = c["mocId"].as_str().filter(|id| ctx.mocs.iter().any(|(m, _)| m == id)).unwrap_or(&ctx.default_moc_id).to_string();
+                            let body_markdown = c["bodyMarkdown"].as_str().unwrap_or_default().to_string();
+                            Some(DistillCardProposalDto {
+                                enabled: c["enabled"].as_bool().unwrap_or(true),
+                                kind,
+                                title,
+                                summary,
+                                tags,
+                                moc_id,
+                                body_markdown,
+                            })
+                        }).collect();
+                        if !parsed.is_empty() { proposal.distill_cards = parsed; }
+                    }
+                    if let Ok(derived) = serde_json::from_value::<DerivedOutputProposalDto>(val["derivedOutput"].clone()) {
+                        if !derived.title.trim().is_empty() {
+                            proposal.derived_output = Some(derived);
+                        }
+                    }
+                    proposal.generated_by = if ctx.cfg.provider == "cli" { "cli".into() } else { "llm".into() };
                 }
-                proposal.generated_by = if cfg.provider == "cli" { "cli".into() } else { "llm".into() };
+                Err(err) => {
+                    proposal.llm_warning = Some(err);
+                }
             }
+        } else {
+            proposal.llm_warning = Some("尚未配置 AI 服务，已使用本地规则生成提案。".into());
         }
         proposals.push(proposal);
     }
 
-    Ok(proposals)
+    proposals
 }
 
-pub fn expand_idea_to_package(
-    runtime: &mut Runtime,
+pub fn propose_inbox_triage(
+    runtime: &Runtime,
+    vault_id: &str,
+    note_ids: Option<Vec<String>>,
+) -> Result<Vec<InboxTriageProposalDto>, Value> {
+    let ctx = prepare_inbox_triage(runtime, vault_id, note_ids)?;
+    Ok(run_prepared_inbox_triage(ctx))
+}
+
+pub struct PreparedIdeaExpansion {
+    pub idea: index::Note,
+    pub related_notes: Vec<index::Note>,
+    pub source_ids: Vec<String>,
+    pub related_ids: Vec<String>,
+    pub profile_ctx: String,
+    pub cfg: AgentConfig,
+    pub login_path: String,
+}
+
+pub fn prepare_idea_expansion(
+    runtime: &Runtime,
     vault_id: &str,
     idea_note_id: &str,
-) -> Result<Value, Value> {
+) -> Result<PreparedIdeaExpansion, Value> {
     let vault = runtime
         .mounted(vault_id)
         .map_err(|e| writer::failure("INVALID_INPUT", e))?
@@ -687,6 +775,23 @@ pub fn expand_idea_to_package(
         read_context_snippet(root, "30_Me/profile/个人档案.md", 2000),
         read_context_snippet(root, "30_Me/profile/写作风格与平台规范.md", 2500)
     );
+
+    Ok(PreparedIdeaExpansion {
+        idea,
+        related_notes,
+        source_ids,
+        related_ids,
+        profile_ctx,
+        cfg: runtime.settings.agent.clone(),
+        login_path: runtime.login_path.clone(),
+    })
+}
+
+pub fn generate_expanded_draft_input(
+    ctx: &PreparedIdeaExpansion,
+) -> (writer::DraftPackageInput, &'static str, Option<String>) {
+    let idea = &ctx.idea;
+    let related_notes = &ctx.related_notes;
 
     let angle = idea
         .angle
@@ -733,23 +838,28 @@ pub fn expand_idea_to_package(
     );
 
     let mut generated_by = "heuristic";
-    let cfg = runtime.settings.agent.effective();
-    if cfg.is_llm_configured() {
+    let mut llm_warning = None;
+    if ctx.cfg.is_llm_configured() {
         let system_prompt = "你是面向公众号与小红书的个人专栏主笔（执行 kb-curator 一鱼多吃内容创作流）。\
         请严格遵循作者的个人档案与平台规范，基于选题与关联知识卡生成双平台初稿。";
         let user_prompt = format!(
-            "【作者档案与写作风格】\n{profile_ctx}\n\n【目标选题】\n标题：{}\n切入角度：{angle}\n摘要：{}\n正文：\n{}\n\n\
+            "【作者档案与写作风格】\n{}\n\n【目标选题】\n标题：{}\n切入角度：{angle}\n摘要：{}\n正文：\n{}\n\n\
             【关联知识卡与素材】\n{ref_blocks}\n\n\
             请输出 JSON：{{\"wechatBody\": \"公众号长文 Markdown（保留 [[双链]]，不含 YAML 头）\", \"xhsBody\": \"小红书分页卡片与文案 Markdown（不含 YAML 头）\"}}",
-            idea.title, idea.summary, idea.body
+            ctx.profile_ctx, idea.title, idea.summary, idea.body
         );
-        if let Ok(val) = invoke_llm_json(&cfg, &runtime.login_path, system_prompt, &user_prompt) {
-            if let Some(w) = val["wechatBody"].as_str().filter(|s| !s.trim().is_empty()) {
-                wechat_body = w.trim().to_string();
-                generated_by = if cfg.provider == "cli" { "cli" } else { "llm" };
+        match invoke_llm_json(&ctx.cfg, &ctx.login_path, system_prompt, &user_prompt) {
+            Ok(val) => {
+                if let Some(w) = val["wechatBody"].as_str().filter(|s| !s.trim().is_empty()) {
+                    wechat_body = w.trim().to_string();
+                    generated_by = if ctx.cfg.provider == "cli" { "cli" } else { "llm" };
+                }
+                if let Some(x) = val["xhsBody"].as_str().filter(|s| !s.trim().is_empty()) {
+                    xhs_body = x.trim().to_string();
+                }
             }
-            if let Some(x) = val["xhsBody"].as_str().filter(|s| !s.trim().is_empty()) {
-                xhs_body = x.trim().to_string();
+            Err(err) => {
+                llm_warning = Some(err);
             }
         }
     }
@@ -766,26 +876,47 @@ pub fn expand_idea_to_package(
         clean_tags
     };
 
-    let mut out = writer::create_draft_package(
-        runtime,
-        vault_id,
-        writer::DraftPackageInput {
-            title: idea.title.clone(),
-            summary: if idea.summary.trim().is_empty() {
-                angle.clone()
-            } else {
-                idea.summary.clone()
-            },
-            tags,
-            angle: Some(angle),
-            related_note_ids: related_ids,
-            source_note_ids: Some(source_ids),
-            wechat_body: Some(wechat_body),
-            xhs_body: Some(xhs_body),
+    let draft_input = writer::DraftPackageInput {
+        title: idea.title.clone(),
+        summary: if idea.summary.trim().is_empty() {
+            angle.clone()
+        } else {
+            idea.summary.clone()
         },
-    )?;
+        tags,
+        angle: Some(angle),
+        related_note_ids: ctx.related_ids.clone(),
+        source_note_ids: Some(ctx.source_ids.clone()),
+        wechat_body: Some(wechat_body),
+        xhs_body: Some(xhs_body),
+    };
+
+    (draft_input, generated_by, llm_warning)
+}
+
+pub fn commit_expanded_idea(
+    runtime: &mut Runtime,
+    vault_id: &str,
+    draft_input: writer::DraftPackageInput,
+    generated_by: &str,
+    llm_warning: Option<String>,
+) -> Result<Value, Value> {
+    let mut out = writer::create_draft_package(runtime, vault_id, draft_input)?;
     out["generatedBy"] = json!(generated_by);
+    if let Some(warning) = llm_warning {
+        out["llmWarning"] = json!(warning);
+    }
     Ok(out)
+}
+
+pub fn expand_idea_to_package(
+    runtime: &mut Runtime,
+    vault_id: &str,
+    idea_note_id: &str,
+) -> Result<Value, Value> {
+    let ctx = prepare_idea_expansion(runtime, vault_id, idea_note_id)?;
+    let (draft_input, generated_by, llm_warning) = generate_expanded_draft_input(&ctx);
+    commit_expanded_idea(runtime, vault_id, draft_input, generated_by, llm_warning)
 }
 
 pub fn git_sync(root: &Path, login_path: &str, action: &str) -> Result<Value, String> {
@@ -824,16 +955,45 @@ pub fn git_sync(root: &Path, login_path: &str, action: &str) -> Result<Value, St
     let mut committed = false;
 
     if has_remote && matches!(action, "pull" | "sync") {
-        let _ = run_git(&["pull", "--rebase", "--autostash"])?;
+        if let Err(err) = run_git(&["pull", "--rebase", "--autostash"]) {
+            let is_rebasing = ["rebase-merge", "rebase-apply"].into_iter().any(|dir| {
+                run_git(&["rev-parse", "--git-path", dir])
+                    .ok()
+                    .map(|p| {
+                        let pb = PathBuf::from(p);
+                        if pb.is_absolute() { pb } else { root.join(pb) }
+                    })
+                    .is_some_and(|p| p.exists())
+            });
+            if is_rebasing {
+                let _ = run_git(&["rebase", "--abort"]);
+            }
+            return Err(err);
+        }
         pulled = true;
     }
 
     if action == "sync" {
-        let status = run_git(&["status", "--porcelain"])?;
-        if !status.is_empty() {
-            run_git(&["add", "-A"])?;
-            run_git(&["commit", "-m", "chore(kb): sync from XT_Carft"])?;
-            committed = true;
+        let allowed_paths: Vec<&str> = super::index::ZONES
+            .iter()
+            .copied()
+            .filter(|z| root.join(z).exists())
+            .collect();
+        if !allowed_paths.is_empty() {
+            let mut add_args = vec!["add", "--"];
+            add_args.extend(allowed_paths.iter().copied());
+            run_git(&add_args)?;
+            let has_staged = Command::new("git")
+                .args(["diff", "--cached", "--quiet"])
+                .current_dir(root)
+                .env("PATH", login_path)
+                .status()
+                .map(|s| !s.success())
+                .unwrap_or(false);
+            if has_staged {
+                run_git(&["commit", "-m", "chore(kb): sync from XT_Carft"])?;
+                committed = true;
+            }
         }
         if has_remote {
             run_git(&["push"])?;

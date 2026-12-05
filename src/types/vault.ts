@@ -1,7 +1,3 @@
-import type { BlockContent, BlockStyleConfig, BlockType } from "./block";
-
-export type AppSurface = { kind: "space"; spaceId: string } | { kind: "vault"; vaultId: string };
-
 export type VaultViewKind =
   | "desk"
   | "all-notes"
@@ -20,13 +16,7 @@ export type VaultTabTarget =
 
 export type VaultTab = { vaultId: string; target: VaultTabTarget };
 
-export type VaultConnectionMode = "local" | "remote";
 
-export interface VaultConnectionConfig {
-  mode: VaultConnectionMode;
-  serverUrl: string;
-  apiToken: string;
-}
 
 export interface VaultZoneEditPolicy {
   zone: string;
@@ -58,6 +48,9 @@ export interface VaultNote {
   summaryIsFallback: boolean;
   created: string;
   updated: string;
+  aliases?: string[];
+  rawSources?: string[];
+  rawRelated?: string[];
   outgoing: string[];
   incoming: string[];
   platforms: string[];
@@ -135,13 +128,6 @@ export interface VaultSnapshot {
   trend: VaultTrend[];
 }
 
-export type VaultParsedBlock = {
-  type: BlockType;
-  content: BlockContent & { vaultImageWidth?: number };
-  style: BlockStyleConfig;
-  children: VaultParsedBlock[];
-};
-
 export interface VaultReference {
   raw: string;
   name: string;
@@ -153,7 +139,6 @@ export interface VaultReference {
 export interface VaultDetail {
   note: VaultNote;
   body: string;
-  blocks: VaultParsedBlock[];
   references: VaultReference[];
   outline: { index: number; title: string; level?: number }[];
   backlinks: { noteId: string; excerpt: string }[];
@@ -173,7 +158,6 @@ export interface VaultAgentConfigDto {
   apiKeyPreview: string;
   model: string;
   cliCommand: string;
-  autoGitSync: boolean;
 }
 
 export interface UpdateVaultAgentConfigInput {
@@ -183,7 +167,6 @@ export interface UpdateVaultAgentConfigInput {
   clearApiKey?: boolean;
   model?: string;
   cliCommand?: string;
-  autoGitSync?: boolean;
 }
 
 export interface DistillCardProposal {
@@ -222,6 +205,7 @@ export interface InboxTriageProposal {
   distillCards: DistillCardProposal[];
   derivedOutput: DerivedOutputProposal | null;
   generatedBy: string;
+  llmWarning?: string | null;
 }
 
 export interface TriageDecisionInput {
@@ -241,26 +225,4 @@ export interface TriageDecisionInput {
 export interface ExtractedCaptureAsset {
   filename: string;
   base64Data: string;
-}
-
-export interface ExtractedCapturePayload {
-  filename: string;
-  markdown: string;
-  sourceUrl?: string;
-  assets: ExtractedCaptureAsset[];
-  force?: boolean;
-}
-
-export interface VaultServerStatus {
-  ok: boolean;
-  mounted: MountedVault | null;
-  validatorAvailable: boolean;
-  agentConfigured: boolean;
-  git: {
-    branch: string;
-    hasRemote: boolean;
-    dirty: boolean;
-    changes: number;
-  } | null;
-  generatedAt: number;
 }

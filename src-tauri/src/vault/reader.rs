@@ -24,48 +24,18 @@ pub fn detail(index:&Index,id:&str)->Result<Value,String> {
         references.push(json!({"raw":capture.raw,"name":alias.unwrap_or(anchor),"noteId":target.filter(|p|p.to_ascii_lowercase().ends_with(".md")),
             "heading":heading,"asset":target.filter(|p|protocol::mime(p).is_some()).map(asset_url)}));
     }
-    let blocks: Vec<_> = crate::markdown::parse_markdown_with_images(
-        &note.body, None, &|line| resolved_image(line, &lookup, id),
-    ).into_iter().map(|spec| block(spec, &lookup, id)).collect();
-    let mut headings=Vec::new();
-    for (i,block) in blocks.iter().enumerate() {
-        if block["type"]=="heading" { headings.push(json!({"index":i,"title":block["content"]["text"],"level":match block["style"]["hierarchy"].as_str(){Some("title")=>1,Some("subtitle")=>2,_=>3}})); }
-    }
+    let headings: Vec<_> = visible.lines().filter_map(|line| {
+        let (marker, title) = line.split_once(' ')?;
+        (marker.len() <= 6 && !marker.is_empty() && marker.bytes().all(|byte| byte == b'#'))
+            .then_some((marker.len(), title))
+    }).enumerate().map(|(index, (level, title))| json!({"index": index, "title": title, "level": level})).collect();
     let backlinks:Vec<_>=index.notes.iter().filter(|src|note.incoming.contains(&src.id)).map(|src|{
         let visible=links::visible_text(&src.body);
         let cite=links::matches(&visible).find(|m|lookup.resolve(&src.id,m.target)==Some(id));
         json!({"noteId":src.id,"excerpt":cite.map(|found|excerpt(&src.body,found.raw,60)).unwrap_or_else(||src.summary.clone())})
     }).collect();
     let package=note.package_key.as_ref().and_then(|k|index.packages.iter().find(|p|&p.key==k));
-    Ok(json!({"note":note,"body":note.body,"blocks":blocks,"references":references,"outline":headings,"backlinks":backlinks,"package":package,"contentHash":note.content_hash}))
-}
-fn resolved_image(line: &str, lookup: &LinkIndex<'_>, id: &str) -> Option<crate::markdown::ResolvedMarkdownImage> {
-    let embed = links::matches(line).next()?;
-    if embed.raw != line || !line.starts_with("![[") {
-        return None;
-    }
-    let path = lookup.resolve(id, embed.target)?;
-    if !protocol::mime(path).is_some_and(|mime| mime.starts_with("image/")) {
-        return None;
-    }
-    let option = embed.target.split_once('|').map(|(_, value)| value.trim()).unwrap_or("");
-    let width = option.parse::<u32>().ok().filter(|width| *width > 0);
-    let alt = if width.is_some() { "" } else { option };
-    Some((alt.to_owned(), asset_url(path), width))
-}
-
-fn block(mut b:crate::markdown::ParsedBlockSpec,lookup:&LinkIndex<'_>,id:&str)->Value {
-    if b.block_type=="image" {
-        let raw=b.content["imageSrc"].as_str().unwrap_or_default();
-        let src=if raw.starts_with("https://") || raw.starts_with("http://") || raw.starts_with("vault://localhost/"){raw.to_owned()}
-        else {
-            protocol::decode(raw).and_then(|path|lookup.resolve(id,&path))
-                .filter(|path|protocol::mime(path).is_some_and(|mime|mime.starts_with("image/")))
-                .map(asset_url).unwrap_or_default()
-        };
-        b.content["imageSrc"]=json!(src);
-    }
-    json!({"type":b.block_type,"content":b.content,"style":b.style,"children":b.children.into_iter().map(|child|block(child,lookup,id)).collect::<Vec<_>>()})
+    Ok(json!({"note":note,"body":note.body,"references":references,"outline":headings,"backlinks":backlinks,"package":package,"contentHash":note.content_hash}))
 }
 fn asset_url(id:&str)->String {
     format!("vault://localhost/{}",id.split('/').map(protocol::encode).collect::<Vec<_>>().join("/"))

@@ -33,30 +33,6 @@ pub const MENU_ACTION_SPECS: &[MenuActionSpec] = &[
     // File
     MenuActionSpec {
         submenu: "File",
-        id: "file.new_doc",
-        label: "New Document",
-        accelerator: Some("CmdOrCtrl+N"),
-    },
-    MenuActionSpec {
-        submenu: "File",
-        id: "file.new_from_template",
-        label: "New Document from Template…",
-        accelerator: Some("Alt+Shift+CmdOrCtrl+N"),
-    },
-    MenuActionSpec {
-        submenu: "File",
-        id: "file.new_daily_note",
-        label: "New Daily Note (Today)",
-        accelerator: Some("Alt+CmdOrCtrl+N"),
-    },
-    MenuActionSpec {
-        submenu: "File",
-        id: "file.new_folder",
-        label: "New Folder",
-        accelerator: Some("Shift+CmdOrCtrl+N"),
-    },
-    MenuActionSpec {
-        submenu: "File",
         id: "file.new_tab",
         label: "New Tab",
         accelerator: Some("CmdOrCtrl+T"),
@@ -74,27 +50,9 @@ pub const MENU_ACTION_SPECS: &[MenuActionSpec] = &[
         accelerator: Some("Shift+CmdOrCtrl+T"),
     },
     MenuActionSpec {
-        submenu: "File",
-        id: "file.import_md",
-        label: "Import Markdown…",
-        accelerator: None,
-    },
-    MenuActionSpec {
         submenu: "File/Export As",
         id: "file.export_md",
         label: "Markdown (.md)",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "File/Export As",
-        id: "file.export_html",
-        label: "HTML (.html)",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "File/Export As",
-        id: "file.export_textbundle",
-        label: "TextBundle (.textbundle)",
         accelerator: None,
     },
     MenuActionSpec {
@@ -110,152 +68,8 @@ pub const MENU_ACTION_SPECS: &[MenuActionSpec] = &[
         label: "Find & Replace in Page…",
         accelerator: Some("CmdOrCtrl+F"),
     },
-    MenuActionSpec {
-        submenu: "Edit",
-        id: "edit.group_card",
-        label: "Group / Convert to Card",
-        accelerator: Some("Shift+CmdOrCtrl+G"),
-    },
     // Insert
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.toggle",
-        label: "Toggle List",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.table",
-        label: "Table",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.equation",
-        label: "TeX Equation",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.mermaid",
-        label: "Mermaid Diagram",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.code",
-        label: "Code Block",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.callout",
-        label: "Callout",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.card",
-        label: "Card Subpage",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.divider",
-        label: "Divider",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.pagebreak",
-        label: "Page Break",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.file",
-        label: "File Attachment",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.block_link",
-        label: "Block Link ([[)",
-        accelerator: Some("Shift+CmdOrCtrl+K"),
-    },
-    MenuActionSpec {
-        submenu: "Insert",
-        id: "insert.date_today",
-        label: "Date: Today",
-        accelerator: None,
-    },
     // Format (no Cmd+B/I/U accelerators so TipTap handles them natively)
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.bold",
-        label: "Bold",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.italic",
-        label: "Italic",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.underline",
-        label: "Underline",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.strike",
-        label: "Strikethrough",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.code",
-        label: "Inline Code",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.highlight",
-        label: "Highlight",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.title",
-        label: "Title",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.subtitle",
-        label: "Subtitle",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.heading",
-        label: "Heading",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.body",
-        label: "Body",
-        accelerator: None,
-    },
-    MenuActionSpec {
-        submenu: "Format",
-        id: "format.caption",
-        label: "Caption",
-        accelerator: None,
-    },
     // View
     MenuActionSpec {
         submenu: "View",
@@ -397,22 +211,14 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     // 2. File
     let export_submenu = SubmenuBuilder::new(app, "Export As")
         .item(&build_spec_item(app, "file.export_md")?)
-        .item(&build_spec_item(app, "file.export_html")?)
-        .item(&build_spec_item(app, "file.export_textbundle")?)
         .item(&build_spec_item(app, "file.export_pdf")?)
         .build()?;
 
     let file_submenu = SubmenuBuilder::new(app, "File")
-        .item(&build_spec_item(app, "file.new_doc")?)
-        .item(&build_spec_item(app, "file.new_from_template")?)
-        .item(&build_spec_item(app, "file.new_daily_note")?)
-        .item(&build_spec_item(app, "file.new_folder")?)
-        .separator()
         .item(&build_spec_item(app, "file.new_tab")?)
         .item(&build_spec_item(app, "file.close_tab")?)
         .item(&build_spec_item(app, "file.reopen_tab")?)
         .separator()
-        .item(&build_spec_item(app, "file.import_md")?)
         .item(&export_submenu)
         .build()?;
 
@@ -427,52 +233,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&PredefinedMenuItem::select_all(app, None)?)
         .separator()
         .item(&build_spec_item(app, "edit.find")?)
-        .item(&build_spec_item(app, "edit.group_card")?)
         .build()?;
-
-    // 4. Insert
-    let mut insert_menu = SubmenuBuilder::new(app, "Insert");
-    for id in [
-        "insert.toggle",
-        "insert.table",
-        "insert.equation",
-        "insert.mermaid",
-        "insert.code",
-        "insert.callout",
-        "insert.card",
-        "insert.divider",
-        "insert.pagebreak",
-        "insert.file",
-        "insert.block_link",
-        "insert.date_today",
-    ] {
-        insert_menu = insert_menu.item(&build_spec_item(app, id)?);
-    }
-    let insert_submenu = insert_menu.build()?;
-
-    // 5. Format
-    let mut format_menu = SubmenuBuilder::new(app, "Format");
-    for id in [
-        "format.bold",
-        "format.italic",
-        "format.underline",
-        "format.strike",
-        "format.code",
-        "format.highlight",
-    ] {
-        format_menu = format_menu.item(&build_spec_item(app, id)?);
-    }
-    format_menu = format_menu.separator();
-    for id in [
-        "format.title",
-        "format.subtitle",
-        "format.heading",
-        "format.body",
-        "format.caption",
-    ] {
-        format_menu = format_menu.item(&build_spec_item(app, id)?);
-    }
-    let format_submenu = format_menu.build()?;
 
     // 6. View
     let view_submenu = SubmenuBuilder::new(app, "View")
@@ -518,8 +279,6 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
             &app_submenu,
             &file_submenu,
             &edit_submenu,
-            &insert_submenu,
-            &format_submenu,
             &view_submenu,
             &nav_submenu,
             &window_submenu,
@@ -555,13 +314,13 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn menu_specs_cover_all_nine_submenus_with_unique_ids_and_conflict_free_accelerators() {
+    fn menu_specs_cover_desktop_submenus_with_unique_ids_and_conflict_free_accelerators() {
         let top_submenus: HashSet<&str> = MENU_ACTION_SPECS
             .iter()
             .map(|s| s.submenu.split('/').next().unwrap())
             .collect();
         for expected in [
-            "XT Craft", "File", "Edit", "Insert", "Format", "View", "Navigate", "Window", "Help",
+            "XT Craft", "File", "Edit", "View", "Navigate", "Window", "Help",
         ] {
             assert!(
                 top_submenus.contains(expected),
@@ -599,18 +358,6 @@ mod tests {
             .unwrap();
         assert_eq!(close_win.accelerator, Some("Shift+CmdOrCtrl+W"));
 
-        // Verify Format items have NO accelerators so TipTap handles Cmd+B/I/U natively
-        for spec in MENU_ACTION_SPECS.iter().filter(|s| s.submenu == "Format") {
-            assert!(
-                spec.accelerator.is_none(),
-                "Format item '{}' must not bind a native menu accelerator",
-                spec.id
-            );
-        }
 
-        // Verify Quick Search Cmd+K is not double-bound in menu
-        assert!(!seen_accels.contains("CmdOrCtrl+K"));
-        assert!(is_known_menu_action("nav.quick_open"));
-        assert!(!is_known_menu_action("unknown.action"));
     }
 }

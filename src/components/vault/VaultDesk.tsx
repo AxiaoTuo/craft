@@ -14,8 +14,8 @@ import { motion } from "framer-motion";
 import { CRAFT_SPRING } from "@/lib/motion";
 import { vaultError, vaultWrites } from "@/lib/vault";
 import { vaultFilterLabel, vaultFolderName } from "@/lib/vaultNavigation";
-import { getVaultZoneEditPolicy } from "@/lib/vaultWorkspaceBridge";
-import { useAppStore } from "@/store/useAppStore";
+import { getVaultZoneEditPolicy, isVaultCatalogNote } from "@/lib/vaultWorkspaceBridge";
+import { useShellStore } from "@/store/useShellStore";
 import { useVaultStore } from "@/store/useVaultStore";
 import type { VaultNote, VaultPackage, VaultSnapshot } from "@/types/vault";
 import type { VaultAction } from "./VaultActions";
@@ -40,7 +40,7 @@ export function VaultDesk({ snapshot, open, action, filter }: DeskProps & { filt
   const [compact, setCompact] = useState(false);
   const [expandingId, setExpandingId] = useState<string | null>(null);
 
-  const inventory = snapshot.notes.filter((note) => note.id !== "90_System/catalog.md");
+  const inventory = snapshot.notes.filter((note) => !isVaultCatalogNote(note));
   const notes = (filter === "90_System" ? snapshot.notes : inventory)
     .filter((note) => {
       if (filter?.startsWith("tag:")) {
@@ -68,10 +68,10 @@ export function VaultDesk({ snapshot, open, action, filter }: DeskProps & { filt
     try {
       const created = await vaultWrites.expandIdea(snapshot.vault.id, ideaNoteId);
       await useVaultStore.getState().reload(snapshot.vault.id);
-      useAppStore.getState().showToast("已生成公众号 + 小红书双平台草稿包");
+      useShellStore.getState().showToast("已生成公众号 + 小红书双平台草稿包");
       open(created.wechatId);
     } catch (err: unknown) {
-      useAppStore.getState().showToast(vaultError(err));
+      useShellStore.getState().showToast(vaultError(err));
     } finally {
       setExpandingId(null);
     }
@@ -222,8 +222,6 @@ export function VaultDesk({ snapshot, open, action, filter }: DeskProps & { filt
 function HealthStrip({ snapshot, open }: Pick<DeskProps, "snapshot" | "open">) {
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
-  const isOffline = useVaultStore((s) => s.isOfflineCache);
-  const connection = useVaultStore((s) => s.connection);
   const health = snapshot.health;
   return (
     <section className="vault-health">
@@ -248,7 +246,7 @@ function HealthStrip({ snapshot, open }: Pick<DeskProps, "snapshot" | "open">) {
             </button>
           )}
           <span className="vault-tag">
-            {isOffline ? "离线缓存只读" : connection.mode === "remote" ? "远程服务端" : "本地目录直连"}
+            本地知识库
           </span>
         </div>
         <button
@@ -259,7 +257,7 @@ function HealthStrip({ snapshot, open }: Pick<DeskProps, "snapshot" | "open">) {
             void useVaultStore
               .getState()
               .refreshHealth()
-              .catch((err: unknown) => useAppStore.getState().showToast(vaultError(err)))
+              .catch((err: unknown) => useShellStore.getState().showToast(vaultError(err)))
               .finally(() => setLoading(false));
           }}
         >
@@ -363,10 +361,10 @@ export function VaultStudio({ snapshot, open, action }: DeskProps) {
     try {
       const created = await vaultWrites.expandIdea(snapshot.vault.id, ideaId);
       await useVaultStore.getState().reload(snapshot.vault.id);
-      useAppStore.getState().showToast("已生成双平台草稿包");
+      useShellStore.getState().showToast("已生成双平台草稿包");
       open(created.wechatId);
     } catch (err: unknown) {
-      useAppStore.getState().showToast(vaultError(err));
+      useShellStore.getState().showToast(vaultError(err));
     } finally {
       setExpandingId(null);
     }

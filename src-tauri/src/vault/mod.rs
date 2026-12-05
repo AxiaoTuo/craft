@@ -1,4 +1,5 @@
 pub mod agent;
+mod base64;
 pub mod graph;
 pub mod health;
 pub mod index;
@@ -24,7 +25,6 @@ use tauri::{Emitter, Manager, State};
 use tokio::sync::broadcast;
 
 pub const VAULT_ID: &str = "vault-blog-notes";
-pub const DEFAULT_PATH: &str = "/Users/axiaotuo/AIProjects/Blog-Notes";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -152,10 +152,7 @@ impl Runtime {
                 if let Some(parent) = config.parent() {
                     let _ = fs::create_dir_all(parent);
                 }
-                let settings = Settings {
-                    mounted: profile(Path::new(DEFAULT_PATH)).ok(),
-                    ..Settings::default()
-                };
+                let settings = Settings::default();
                 Self::save(&config, &settings)?;
                 settings
             }
@@ -176,7 +173,20 @@ impl Runtime {
         }
         let bytes = serde_json::to_vec_pretty(settings).map_err(error)?;
         let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        fs::write(&temp, bytes).map_err(error)?;
+        {
+            use std::io::Write;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+                .map_err(error)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+            }
+            file.write_all(&bytes).map_err(error)?;
+        }
         if let Err(err) = fs::rename(&temp, path) {
             let _ = fs::remove_file(temp);
             return Err(error(err));
@@ -204,6 +214,15 @@ impl Runtime {
             Some(id) => Ok(self.mounted(id)?.id.clone()),
             None => Ok(self.default_vault()?.id.clone()),
         }
+    }
+
+    pub fn ensure_index(&mut self) -> Result<(), String> {
+        if self.index.generated_at == 0 {
+            let root = self.default_vault()?.root_path.clone();
+            self.index.refresh(&root, index::inventory(&root).map_err(error)?)?;
+            self.index.health = self.health(&root, true);
+        }
+        Ok(())
     }
 
     pub fn health(&self, root: &Path, check: bool) -> health::Health {
@@ -346,8 +365,14 @@ impl VaultState {
         let mut rx = self.subscribe();
         let app_for_events = app.clone();
         tauri::async_runtime::spawn(async move {
-            while let Ok(ev) = rx.recv().await {
-                let _ = app_for_events.emit(&ev.event, &ev.payload);
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => {
+                        let _ = app_for_events.emit(&ev.event, &ev.payload);
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
             }
         });
 
@@ -355,14 +380,6 @@ impl VaultState {
         std::thread::spawn(move || {
             state.resolve_login_path();
             watcher(state, Some(app));
-        });
-    }
-
-    pub fn start_headless(&self) {
-        let state = self.clone();
-        std::thread::spawn(move || {
-            state.resolve_login_path();
-            watcher(state, None);
         });
     }
 
@@ -393,6 +410,7 @@ impl VaultState {
             let id = runtime
                 .resolve_vault_id(vault_id.as_deref())
                 .map_err(|e| json!({"code":"INVALID_INPUT","message":e}))?;
+            runtime.ensure_index().map_err(|message| json!({"code": "IO", "message": message}))?;
             let value = action(&mut runtime, &id)?;
             Ok((id, value))
         })
@@ -501,7 +519,12 @@ pub async fn access<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn get_mounted_vaults(state: State<'_, VaultState>) -> Result<Vec<MountedVault>, String> {
-    access(state, |r| Ok(r.settings.mounted.iter().cloned().collect())).await
+    access(state, |runtime| {
+        let mounts = runtime.settings.mounted.iter()
+            .filter(|mount| profile(&mount.root_path).is_ok())
+            .cloned().collect();
+        Ok(mounts)
+    }).await
 }
 
 #[tauri::command]
@@ -558,10 +581,7 @@ pub async fn get_vault_snapshot(
 ) -> Result<Value, String> {
     access(state, move |r| {
         let v = r.mounted(&vault_id)?.clone();
-        if r.index.generated_at == 0 {
-            r.index
-                .refresh(&v.root_path, index::inventory(&v.root_path).map_err(error)?)?;
-        }
+        r.ensure_index()?;
         Ok(r.index.snapshot(&v))
     })
     .await
@@ -591,6 +611,7 @@ pub async fn get_vault_note_detail(
 ) -> Result<Value, String> {
     access(state, move |r| {
         r.mounted(&vault_id)?;
+        r.ensure_index()?;
         reader::detail(&r.index, &note_id)
     })
     .await
@@ -840,13 +861,17 @@ pub async fn propose_vault_inbox_triage(
     vault_id: String,
     note_ids: Option<Vec<String>>,
 ) -> Result<Vec<agent::InboxTriageProposalDto>, Value> {
-    state
-        .inner()
+    let vault_state = state.inner().clone();
+    let prepared = vault_state
         .run_blocking(move |r| {
-            agent::propose_inbox_triage(r, &vault_id, note_ids).map_err(|e| writer::text_error(e))
+            r.ensure_index()?;
+            agent::prepare_inbox_triage(r, &vault_id, note_ids).map_err(writer::text_error)
         })
         .await
-        .map_err(|e| json!({"code": "AGENT_ERROR", "message": e}))
+        .map_err(|e| json!({"code": "AGENT_ERROR", "message": e}))?;
+    tauri::async_runtime::spawn_blocking(move || agent::run_prepared_inbox_triage(prepared))
+        .await
+        .map_err(|e| json!({"code": "IO", "message": e.to_string()}))
 }
 
 #[tauri::command]
@@ -867,20 +892,33 @@ pub async fn expand_vault_idea_package(
     vault_id: String,
     idea_note_id: String,
 ) -> Result<Value, Value> {
-    write_command(state, vault_id, move |r, id| {
-        agent::expand_idea_to_package(r, id, &idea_note_id)
+    let vault_state = state.inner().clone();
+    let vid = vault_id.clone();
+    let (prepared, root) = tauri::async_runtime::spawn_blocking(move || {
+        let mut r = vault_state
+            .lock()
+            .map_err(|e| json!({"code": "IO", "message": e}))?;
+        r.ensure_index().map_err(|e| writer::failure("IO", e))?;
+        let root = r.mounted(&vid).map_err(|e| writer::failure("INVALID_INPUT", e))?.root_path.clone();
+        Ok::<_, Value>((agent::prepare_idea_expansion(&r, &vid, &idea_note_id)?, root))
     })
     .await
-}
-
-#[tauri::command]
-pub async fn save_vault_extracted_capture(
-    state: State<'_, VaultState>,
-    vault_id: String,
-    input: writer::ExtractedCaptureInput,
-) -> Result<Value, Value> {
+    .map_err(|e| json!({"code": "IO", "message": e.to_string()}))??;
+    let source_id = prepared.idea.id.clone();
+    let source_hash = prepared.idea.content_hash.clone();
+    let (draft_input, generated_by, llm_warning) =
+        tauri::async_runtime::spawn_blocking(move || agent::generate_expanded_draft_input(&prepared))
+            .await
+            .map_err(|e| json!({"code": "IO", "message": e.to_string()}))?;
     write_command(state, vault_id, move |r, id| {
-        writer::save_extracted_capture(r, id, input)
+        let same_vault = r.mounted(id).is_ok_and(|mounted| mounted.root_path == root);
+        let same_source = index::confined(&root, &source_id).ok()
+            .and_then(|file| fs::read(file).ok())
+            .is_some_and(|bytes| index::sha(&bytes) == source_hash);
+        if !same_vault || !same_source {
+            return Err(writer::failure("STALE", "生成草稿期间知识库或选题已更新，请重试"));
+        }
+        agent::commit_expanded_idea(r, id, draft_input, generated_by, llm_warning)
     })
     .await
 }
@@ -899,32 +937,7 @@ pub async fn set_vault_agent_config(
 ) -> Result<agent::AgentConfigDto, String> {
     access(state, move |r| {
         let mut next = r.settings.agent.clone();
-        if let Some(p) = config.provider {
-            if !matches!(p.as_str(), "openai-compatible" | "anthropic" | "cli") {
-                return Err("不支持的 AI 提供方".into());
-            }
-            next.provider = p;
-        }
-        if let Some(url) = config.api_base_url {
-            next.api_base_url = url.trim().to_string();
-        }
-        if config.clear_api_key == Some(true) {
-            next.api_key.clear();
-        } else if let Some(key) = config.api_key {
-            let trimmed = key.trim();
-            if !trimmed.is_empty() {
-                next.api_key = trimmed.to_string();
-            }
-        }
-        if let Some(model) = config.model {
-            next.model = model.trim().to_string();
-        }
-        if let Some(cli) = config.cli_command {
-            next.cli_command = cli.trim().to_string();
-        }
-        if let Some(auto) = config.auto_git_sync {
-            next.auto_git_sync = auto;
-        }
+        next.apply_update(config)?;
         let dto = next.to_dto();
         let settings = Settings {
             agent: next,
@@ -944,26 +957,29 @@ pub async fn sync_vault_git(
     action: String,
 ) -> Result<Value, String> {
     let vault_state = state.inner().clone();
-    let action_copy = action.clone();
-    let res = vault_state
-        .run_blocking(move |r| {
-            let root = r.mounted(&vault_id)?.root_path.clone();
-            let out = agent::git_sync(&root, &r.login_path, &action)?;
-            if action != "status" {
-                let inventory = index::inventory(&root).map_err(error)?;
-                r.index.refresh(&root, inventory)?;
-                r.index.health = r.health(&root, true);
-            }
-            Ok((vault_id, out))
-        })
-        .await?;
-    if action_copy != "status" {
+    let refresh = action != "status";
+    let requested = vault_id.clone();
+    let out = vault_state.run_blocking(move |runtime| {
+        let root = runtime.mounted(&requested)?.root_path.clone();
+        if refresh && runtime.capture.is_some() {
+            return Err("请先结束当前采集任务".into());
+        }
+        let output = agent::git_sync(&root, &runtime.login_path, &action)?;
+        if refresh {
+            let inventory = index::inventory(&root).map_err(error)?;
+            runtime.index.refresh(&root, inventory)?;
+            runtime.index.health = runtime.health(&root, true);
+        }
+        Ok(output)
+    }).await?;
+    if refresh {
         vault_state.emit_event(
             "vault:changed",
-            json!({"vaultId": res.0, "changedIds": [], "healthChanged": true}),
+            json!({"vaultId": vault_id, "changedIds": [], "healthChanged": true}),
         );
     }
-    Ok(res.1)
+
+    Ok(out)
 }
 
 #[cfg(test)]

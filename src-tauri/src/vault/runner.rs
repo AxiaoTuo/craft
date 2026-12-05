@@ -91,12 +91,6 @@ fn resolve_local_script(runtime: &Runtime, rel: &str) -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let default_root = Path::new(super::DEFAULT_PATH);
-    if let Ok(canonical) = default_root.canonicalize() {
-        if let Ok(path) = index::confined(&canonical, rel) {
-            return Some(path);
-        }
-    }
     if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
         if let Ok(canonical) = home.join("AIProjects/Blog-Notes").canonicalize() {
             if let Ok(path) = index::confined(&canonical, rel) {
@@ -109,6 +103,20 @@ fn resolve_local_script(runtime: &Runtime, rel: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn capture_command(node: &Path, script: &Path, relative_path: &str) -> Command {
+    let mut command = Command::new(node);
+    if relative_path == X {
+        command.args([
+            "--input-type=module",
+            "--eval",
+            include_str!("run_x_capture.mjs"),
+            "--",
+        ]);
+    }
+    command.arg(script);
+    command
 }
 
 #[tauri::command]
@@ -174,16 +182,17 @@ pub fn start_capture_job(
             {
                 return Err("缺少 node、python3 或 ego-browser，请检查采集工具路径".into());
             }
-            let mut command = Command::new(
+            let mut command = capture_command(
                 runtime
                     .settings
                     .tools
                     .node
                     .as_deref()
                     .unwrap_or(Path::new("node")),
+                &script,
+                rel,
             );
             command
-                .arg(script)
                 .arg(input.trim())
                 .current_dir(&root)
                 .env("PATH", path);
@@ -302,7 +311,12 @@ pub async fn quick_capture_to_inbox(
     extra_tags: Option<Vec<String>>,
     force: Option<bool>,
 ) -> Result<Value, String> {
-    start_capture_job(state.inner().clone(), vault_id, input, extra_tags, force)
+    let vault = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        start_capture_job(vault, vault_id, input, extra_tags, force)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -341,9 +355,8 @@ pub async fn extract_vault_capture_local(
         fs::create_dir_all(&out_dir).map_err(error)?;
 
         let outcome = (|| {
-            let mut command = Command::new(node_bin);
+            let mut command = capture_command(&node_bin, &script, rel);
             command
-                .arg(&script)
                 .arg(&trimmed)
                 .arg("--out-dir")
                 .arg(&out_dir)
@@ -386,7 +399,7 @@ pub async fn extract_vault_capture_local(
                             let bytes = fs::read(&path).map_err(error)?;
                             assets.push(json!({
                                 "filename": fname,
-                                "base64Data": crate::db::encode_base64(&bytes),
+                                "base64Data": super::base64::encode_base64(&bytes),
                             }));
                         }
                     }
